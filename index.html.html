@@ -1,0 +1,2478 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <title>신화 영지전: 올림푸스의 지배자 (v24 Athena's Mythic Odyssey & Portal Realms Edition)</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap" rel="stylesheet">
+    <style>
+        * { box-sizing: border-box; user-select: none; -webkit-user-select: none; touch-action: none; font-family: 'Noto Sans KR', sans-serif; }
+        body, html { margin: 0; padding: 0; width: 100vw; height: 100dvh; overflow: hidden; background: #0c192c; color: #f8fafc; }
+        #gameCanvas { display: block; width: 100%; height: 100%; cursor: crosshair; image-rendering: pixelated; }
+        .scrollable-ui, .scrollable-ui * { touch-action: pan-y !important; }
+        ::-webkit-scrollbar { width: 4px; height: 4px; }
+        ::-webkit-scrollbar-thumb { background: rgba(217, 119, 6, 0.7); border-radius: 4px; }
+        .rpg-panel {
+            background: linear-gradient(180deg, rgba(16, 25, 42, 0.92) 0%, rgba(9, 15, 26, 0.95) 100%);
+            border: 1.5px solid #c59b48;
+            box-shadow: 0 4px 14px rgba(0, 0, 0, 0.78);
+            backdrop-filter: blur(5px);
+        }
+        .rpg-dock-btn {
+            background: linear-gradient(180deg, #27354f 0%, #141e30 100%);
+            border: 1.5px solid #d4af37;
+            transition: transform 0.08s ease;
+        }
+        .rpg-dock-btn:active { transform: scale(0.92); }
+        .action-btn {
+            background: radial-gradient(circle at 35% 25%, #334155 0%, #0f172a 90%);
+            border: 2px solid #d4af37;
+            box-shadow: 0 5px 14px rgba(0, 0, 0, 0.85);
+            position: absolute; overflow: hidden; transition: transform 0.08s ease;
+        }
+        .action-btn:active:not(:disabled) { transform: scale(0.90); }
+        .avatar-ready { border-color: #f97316 !important; animation: pulseFire 1.1s infinite; }
+        @keyframes pulseFire { 0%, 100% { box-shadow: 0 0 8px #f97316; } 50% { box-shadow: 0 0 22px #facc15; } }
+        .cooldown-overlay { position: absolute; bottom: 0; left: 0; right: 0; background: rgba(2, 6, 23, 0.84); pointer-events: none; }
+        #spyCrtOverlay {
+            background: repeating-linear-gradient(0deg, rgba(16, 185, 129, 0.08) 0px, rgba(16, 185, 129, 0.08) 2px, rgba(0,0,0,0.2) 2px, rgba(0,0,0,0.2) 4px);
+            box-shadow: inset 0 0 80px rgba(16, 185, 129, 0.45);
+        }
+        #joystickZone {
+            position: fixed; left: 14px; bottom: calc(76px + env(safe-area-inset-bottom));
+            width: 106px; height: 106px; border-radius: 9999px;
+            background: radial-gradient(circle, rgba(30, 41, 59, 0.34) 0%, rgba(15, 23, 42, 0.65) 100%);
+            border: 2px solid rgba(212, 175, 55, 0.6); z-index: 25; display: flex; align-items: center; justify-content: center;
+        }
+        #joystickKnob {
+            width: 40px; height: 40px; border-radius: 9999px;
+            background: radial-gradient(circle at 30% 30%, #60a5fa, #1d4ed8);
+            border: 2px solid #fef08a; pointer-events: none;
+        }
+        #combatArcCluster {
+            position: fixed; right: 12px; bottom: calc(74px + env(safe-area-inset-bottom));
+            width: 168px; height: 168px; z-index: 26; pointer-events: none;
+        }
+        #bottomDockWrapper {
+            position: fixed; bottom: calc(8px + env(safe-area-inset-bottom)); left: 50%; transform: translateX(-50%);
+            width: min(96vw, 800px); z-index: 40; display: flex; flex-direction: column; align-items: center; gap: 5px; pointer-events: none;
+        }
+        .dock-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; width: 100%; }
+        @media (min-width: 640px) { .dock-grid { grid-template-columns: repeat(8, 1fr); } }
+    </style>
+</head>
+<body class="relative w-screen h-screen overflow-hidden">
+    <canvas id="gameCanvas"></canvas>
+
+    <!-- 첩보 CCTV 스캔라인 오버레이 -->
+    <div id="spyCrtOverlay" class="hidden fixed inset-0 z-15 pointer-events-none flex justify-center pt-20">
+        <div class="h-fit px-3 py-1 rounded-full bg-emerald-950/95 border border-emerald-400 text-emerald-300 font-mono text-[10px] font-black tracking-widest animate-pulse">
+            ● [LIVE SHADOW SPY CAM // ENCRYPTED FEED]
+        </div>
+    </div>
+
+    <!-- 상시 노출: 초슬림 시야확보(UI 전체 접기/펼치기) & 시간대 알약 바 -->
+    <div class="fixed top-1.5 right-1.5 z-30 flex items-center gap-1 pointer-events-auto">
+        <span id="miniTimePill" class="px-2 py-1 rounded-full bg-slate-950/90 border border-amber-400/70 text-[10px] font-black text-amber-200 shadow-lg">☀️ 낮</span>
+        <button onclick="toggleHudCollapse()" id="btnToggleClearView" class="px-2.5 py-1 rounded-full bg-slate-950/95 border-2 border-cyan-400 text-cyan-200 font-black text-[10px] shadow-xl">
+            👁️ 시야확보
+        </button>
+    </div>
+
+    <!-- 상단 반응형 초슬림 HUD -->
+    <header id="mainTopHud" class="fixed top-0 left-0 right-0 z-20 p-1.5 flex flex-col gap-1 pointer-events-none max-w-[100vw]">
+        <div class="flex items-start justify-between gap-1.5 w-full pr-28 sm:pr-32">
+            <!-- 좌측: 군주 & 영지 성장 상태 -->
+            <div class="rpg-panel rounded-2xl px-2 py-1 flex items-center gap-1.5 pointer-events-auto flex-1 min-w-0 max-w-[400px]">
+                <div class="w-8 h-9 rounded-b-xl rounded-t bg-gradient-to-b from-blue-600 via-blue-800 to-indigo-950 border border-amber-400 flex flex-col items-center justify-center shrink-0">
+                    <span class="text-sm leading-none">👑</span>
+                    <span class="text-[8px] font-black text-amber-300" id="hudHeroLv">Lv.1</span>
+                </div>
+                <div class="min-w-0 flex-1">
+                    <div class="flex items-center gap-1 whitespace-nowrap overflow-hidden">
+                        <span class="font-black text-[11px] text-amber-200 truncate" id="hudPlayerName">태초의 영지</span>
+                        <span class="text-[8.5px] px-1 rounded bg-amber-500/20 border border-amber-400/60 text-amber-300 font-black shrink-0" id="hudRealmTitle">🏡 영지 Lv.1</span>
+                    </div>
+                    <div class="text-[9px] font-bold text-cyan-200 truncate" id="hudPlayerRank">[C급 · 2,850 CP]</div>
+                    <div class="flex items-center gap-1 mt-0.5">
+                        <div class="flex-1 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                            <div id="hudHeroHpBar" class="h-full bg-gradient-to-r from-rose-500 to-emerald-400" style="width: 100%"></div>
+                        </div>
+                        <div class="w-10 h-1.5 bg-slate-900 rounded-full overflow-hidden border border-slate-700">
+                            <div id="hudHeroExpBar" class="h-full bg-amber-400" style="width: 0%"></div>
+                        </div>
+                    </div>
+                    <div class="flex flex-wrap items-center gap-x-1.5 text-[9px] mt-0.5 whitespace-nowrap">
+                        <span class="text-cyan-300 font-bold">💎<b id="hudMana">550</b></span>
+                        <span class="text-amber-200 font-bold">⚒️<b id="hudSoulStone">18</b></span>
+                        <span class="text-orange-300 font-bold">🔥<b id="hudAvatarGauge">50%</b></span>
+                        <span class="text-white font-bold">🐾<b id="hudPop">1/4</b></span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 우측: 접이식 8영역 월드 미니맵 -->
+            <div class="rpg-panel rounded-xl p-1 pointer-events-auto w-[108px] sm:w-[156px] shrink-0">
+                <div class="flex items-center justify-between text-[8px] text-amber-200 px-0.5">
+                    <span id="hudBiomeName" class="font-black truncate">1. 에델 초원</span>
+                    <div class="flex gap-0.5 shrink-0">
+                        <button onclick="adjustZoom(0.15)" class="px-1 bg-slate-800 border border-slate-600 rounded font-bold">+</button>
+                        <button onclick="adjustZoom(-0.15)" class="px-1 bg-slate-800 border border-slate-600 rounded font-bold">-</button>
+                        <button onclick="toggleMinimapBody()" id="btnToggleMinimap" class="px-1 bg-slate-800 text-amber-300 border border-slate-600 rounded font-bold">▼</button>
+                    </div>
+                </div>
+                <div id="minimapBody" class="hidden mt-0.5">
+                    <canvas id="minimapCanvas" onclick="toggleModal('portalRealmsModal')" width="156" height="100" class="w-full rounded-lg border border-amber-500/50 bg-slate-950 cursor-pointer"></canvas>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2단: 핵심 빠른 액션 스트립 (귀환 / 차원 포탈 / 아테나 팁 / 패권 랭킹 / 성장·각성) -->
+        <div class="flex flex-wrap items-center gap-1 w-full pointer-events-auto">
+            <button onclick="teleportHome()" class="rpg-panel rounded-xl px-2 py-0.5 text-[9.5px] font-black text-emerald-300 border-emerald-400 shrink-0">🏠 영지 귀환</button>
+            <button onclick="toggleModal('portalRealmsModal')" class="rpg-panel rounded-xl px-2 py-0.5 text-[9.5px] font-black text-cyan-300 border-cyan-400 shrink-0">🌀 차원 포탈</button>
+            <button onclick="openAthenaAdvisor()" class="rpg-panel rounded-xl px-2 py-0.5 text-[9.5px] font-black text-yellow-200 border-yellow-400 shrink-0">🦉 아테나 팁</button>
+            <button onclick="toggleModal('worldRankModal')" class="rpg-panel rounded-xl px-2 py-0.5 text-[9.5px] font-black text-amber-300 border-amber-400 shrink-0">🏆 패권 랭킹</button>
+            <button onclick="toggleModal('talentRelicModal')" class="rpg-panel rounded-xl px-2 py-0.5 text-[9.5px] font-black text-purple-300 border-purple-400 shrink-0">⚔️ 성장·각성 <span id="talentPointBadge" class="text-yellow-300">(+1)</span></button>
+            <button onclick="upgradePlayerBase()" class="rpg-panel rounded-xl px-2 py-0.5 text-[9.5px] font-black text-orange-200 shrink-0">🏰 <span id="upgradeCostLabel">450💎</span></button>
+        </div>
+
+        <!-- 3단: 실시간 신화 영지 권능 & 돌발 이벤트 속보 티커 -->
+        <button onclick="trackUrgentEventTarget()" class="rpg-panel rounded-xl px-2 py-0.5 flex items-center justify-between gap-2 text-[9px] text-left pointer-events-auto w-full max-w-[680px]">
+            <span class="text-amber-200 font-bold truncate" id="hudLiveTicker">🌾 [데메테르의 첫 씨앗] 포획 성공률 +15% · 아테나의 3대 조언을 확인하며 대륙을 정복하세요!</span>
+            <span class="text-emerald-300 font-black shrink-0 whitespace-nowrap" id="hudCompassStatus">🏠 영지 내부</span>
+        </button>
+
+        <!-- 대륙 차원 포탈 진입 시 신화 사연 드라마틱 배너 -->
+        <div id="realmLoreBanner" class="hidden pointer-events-auto self-center max-w-[94vw] w-full max-w-lg transition-all">
+            <div class="rpg-panel border-2 border-cyan-400 bg-slate-950/95 px-3.5 py-2.5 rounded-2xl shadow-2xl space-y-1">
+                <div class="flex items-center justify-between">
+                    <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-300" id="loreBannerSub">🌀 차원 포탈 도약 완료</span>
+                    <button onclick="closeRealmLoreBanner()" class="text-slate-400 text-xs px-1.5 bg-slate-800 rounded">✕</button>
+                </div>
+                <div class="text-sm font-black text-amber-200" id="loreBannerTitle">1. 에델 초원 — 데메테르의 첫 씨앗</div>
+                <p class="text-[11px] text-slate-200 leading-relaxed" id="loreBannerStory">신화 사연 설명</p>
+                <div class="text-[10.5px] font-black text-emerald-300" id="loreBannerBuff">✨ 영지 권능: 포획 성공률 +15%</div>
+            </div>
+        </div>
+
+        <!-- 보스 / 지역 장군 체력 바 -->
+        <div id="bossHudBar" class="hidden rpg-panel border-rose-500 rounded-xl px-3 py-1 max-w-[480px] w-full self-center pointer-events-none">
+            <div class="flex items-center justify-between text-[10px] font-black mb-0.5">
+                <span class="text-rose-300 truncate" id="bossHudName">👹 지역 장군</span>
+                <span class="text-amber-200 font-mono shrink-0" id="bossHudHpText">0 / 0</span>
+            </div>
+            <div class="w-full h-1.5 bg-slate-950 rounded-full overflow-hidden border border-rose-400/60">
+                <div id="bossHudFill" class="h-full bg-gradient-to-r from-rose-600 via-orange-500 to-amber-400" style="width: 100%"></div>
+            </div>
+        </div>
+
+        <!-- 돌발 선택형 이벤트 배너 -->
+        <div id="dynamicChoiceBanner" class="hidden pointer-events-auto self-center max-w-[95vw]">
+            <div class="rpg-panel border-amber-400 bg-slate-950/95 px-3 py-2 rounded-2xl text-xs space-y-1.5 shadow-2xl">
+                <div class="font-black text-amber-300 flex items-center justify-between gap-2">
+                    <span id="dynChoiceTitle">🌠 돌발 세계 이벤트!</span>
+                    <button onclick="closeDynamicChoiceBanner()" class="text-slate-400 text-[10px] px-1.5 bg-slate-800 rounded">✕</button>
+                </div>
+                <div class="text-[11px] text-slate-200" id="dynChoiceDesc">설명</div>
+                <div class="flex flex-wrap gap-1.5" id="dynChoiceBtns"></div>
+            </div>
+        </div>
+
+        <div id="spyCamBanner" class="hidden pointer-events-auto self-center">
+            <div class="rpg-panel border-emerald-400 bg-emerald-950/95 px-3 py-1 rounded-xl text-xs flex items-center gap-2">
+                <span id="spyCamLabel" class="text-emerald-200 font-black animate-pulse">👁️ 첩보 CCTV 관전 중</span>
+                <button onclick="exitSpyCamera()" class="px-2.5 py-0.5 rounded-lg bg-amber-500 text-slate-950 font-black text-[10px]">🔙 복귀</button>
+            </div>
+        </div>
+    </header>
+
+    <!-- 하단 슬림 접이식 독(Dock): 4x2 모바일 / 8x1 데스크톱 -->
+    <nav id="bottomDockWrapper">
+        <div id="quickMenuBar" class="hidden dock-grid p-1.5 rounded-2xl bg-slate-950/95 border-2 border-amber-500/70 backdrop-blur-md pointer-events-auto shadow-2xl">
+            <button onclick="toggleModal('cardPackModal')" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🃏</span><span class="text-[9px] font-black text-amber-200 mt-0.5">신화소환</span>
+            </button>
+            <button onclick="toggleModal('codexRosterModal')" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🧬</span><span class="text-[9px] font-black text-emerald-200 mt-0.5">도감·보직</span>
+            </button>
+            <button onclick="toggleDrawer('diplomacyDrawer')" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🕵️</span><span class="text-[9px] font-black text-indigo-200 mt-0.5">첩보·26국</span>
+            </button>
+            <button onclick="toggleDrawer('royalDrawer')" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">💍</span><span class="text-[9px] font-black text-pink-200 mt-0.5">왕실혼인</span>
+            </button>
+            <button onclick="toggleModal('dungeon100Modal')" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🗼</span><span class="text-[9px] font-black text-rose-200 mt-0.5">100층탑</span>
+            </button>
+            <button onclick="toggleModal('talentRelicModal')" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🔮</span><span class="text-[9px] font-black text-purple-200 mt-0.5">특성·부적</span>
+            </button>
+            <button onclick="toggleModal('olympusModal')" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center border-yellow-300">
+                <span class="text-sm leading-none">⚡</span><span class="text-[9px] font-black text-yellow-300 mt-0.5">올림푸스</span>
+            </button>
+            <button onclick="triggerRandomWorldEvent()" class="rpg-dock-btn h-11 rounded-xl flex flex-col items-center justify-center">
+                <span class="text-sm leading-none">🌠</span><span class="text-[9px] font-black text-sky-200 mt-0.5">돌발사건</span>
+            </button>
+        </div>
+        <div class="flex items-center gap-1.5 pointer-events-auto">
+            <button onclick="toggleQuickMenuBar()" id="btnToggleMenuBar" class="h-8 px-4 rounded-full bg-slate-950/95 border-2 border-amber-400 text-amber-200 font-black text-[11px] shadow-xl flex items-center gap-1">
+                <span>▲ 메뉴 열기 (8종)</span>
+            </button>
+            <button onclick="manualSaveGame()" class="h-8 w-8 rounded-full bg-slate-950/95 border border-amber-400/70 text-emerald-300 font-bold text-xs shadow-xl flex items-center justify-center" title="저장">💾</button>
+        </div>
+    </nav>
+
+    <!-- [🦉 지혜의 여신 아테나의 신화 적응 가이드 & 실시간 조언] 모달 -->
+    <div id="athenaTipsModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-yellow-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-yellow-500/30">
+                <div class="flex items-center gap-2.5">
+                    <canvas id="athenaPortraitCanvas" width="56" height="64" class="rounded-xl bg-indigo-950 border-2 border-yellow-400 shrink-0"></canvas>
+                    <div>
+                        <span class="text-[10px] font-black px-2 py-0.5 rounded-full bg-yellow-400/20 text-yellow-300">🏛️ 올림푸스의 지혜로운 안내자</span>
+                        <h2 class="text-base font-black text-amber-200 mt-0.5">지혜의 여신 아테나의 3대 핵심 적응 팁</h2>
+                    </div>
+                </div>
+                <button onclick="toggleModal('athenaTipsModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <!-- 실시간 맞춤 조언 박스 -->
+            <div class="p-2.5 rounded-2xl bg-indigo-950/80 border border-cyan-400/60 text-xs space-y-1">
+                <div class="font-black text-cyan-300">🔮 아테나의 현재 전황 맞춤 진단:</div>
+                <p class="text-[11px] text-slate-200 leading-relaxed" id="athenaDynamicAdvice">현재 전투력을 분석 중입니다...</p>
+            </div>
+            <!-- 3대 핵심 적응 팁 카드 -->
+            <div class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui">
+                <div class="p-2.5 rounded-2xl bg-slate-900/95 border border-emerald-400/60 space-y-1">
+                    <div class="font-black text-emerald-300">① 포획과 수호 골렘 · 지역 장군 영입 (역전의 열쇠)</div>
+                    <p class="text-[11px] text-slate-200 leading-relaxed">
+                        처음 함께하는 <b>🛡️ 고대 수호 골렘</b>이 전방에서 광역 지진으로 적을 막아줍니다. 야생 몬스터(한국·일본·그리스 신화)의 체력을 <b>58% 이하(밤에는 72% 이하)</b>로 깎은 뒤 우측 <b>[🔮 포획]</b> 버튼을 누르세요! 각 대륙에 숨어 있는 <b>👑 지역 장군</b>을 포획하면 전세를 단숨에 뒤집는 지휘 오라를 얻습니다.
+                    </p>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-900/95 border border-amber-400/60 space-y-1">
+                    <div class="font-black text-amber-300">② 영지 자성(증축) & 성안 5대 보직 배치</div>
+                    <p class="text-[11px] text-slate-200 leading-relaxed">
+                        출격 4마리 외에 포획한 몬스터는 성안 보관소에서 <b>[⛏️ 영혼광산 · ⚒️ 불가사리 대장간 · 🏛️ 수호신 제단 · 🕵️ 첩보관]</b> 보직에 배치해 자원을 자동 생산하세요. 모인 영혼석(💎)으로 상단 <b>[🏰 증축]</b>을 눌러 <b>영지 → 공국 → 왕국 → 제국 → 신성 패권국</b>으로 성장하며 25명의 AI 라이벌 왕국과 패권을 겨루세요!
+                    </p>
+                </div>
+                <div class="p-2.5 rounded-2xl bg-slate-900/95 border border-purple-400/60 space-y-1">
+                    <div class="font-black text-purple-300">③ 8대 차원 포탈 · 낮/밤 생태 · [🔥 신수 빙의]</div>
+                    <p class="text-[11px] text-slate-200 leading-relaxed">
+                        상단 <b>[🌀 차원 포탈]</b>을 열면 저마다의 신화 사연과 고유 버프를 지닌 <b>6대 대륙 + 2대 신화 비경(헤파이스토스 용광로 · 동방 도원경)</b>으로 즉시 도약할 수 있습니다. 전투 중 <b>[🔥 빙의]</b> 게이지가 100%가 되면 대표 신수의 거대 화신으로 변신하며, <b>[👁️ 시야확보]</b>로 화면을 넓게 쓸 수 있습니다.
+                    </p>
+                </div>
+            </div>
+            <div class="flex gap-2">
+                <button onclick="toggleModal('athenaTipsModal'); toggleModal('portalRealmsModal');" class="flex-1 py-2.5 rounded-xl bg-cyan-600 text-white font-black text-xs">🌀 8대 신화 차원 포탈 열기</button>
+                <button onclick="toggleModal('athenaTipsModal')" class="flex-1 py-2.5 rounded-xl bg-amber-500 text-slate-950 font-black text-xs">⚔️ 조언을 새기고 출정!</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- [🌀 8대 차원 포탈 & 대륙 신화 사연] 모달 -->
+    <div id="portalRealmsModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-2xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-cyan-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <div>
+                    <h2 class="text-base font-black text-cyan-300">🌀 올림푸스 & 동방 8대 차원 포탈 (신화 사연 & 영지 권능)</h2>
+                    <p class="text-[10.5px] text-slate-300">각 대륙과 비밀 비경에는 고유의 신화적 사연과 패시브 권능 버프가 깃들어 있습니다.</p>
+                </div>
+                <button onclick="toggleModal('portalRealmsModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div id="portalRealmsList" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui"></div>
+        </div>
+    </div>
+
+    <!-- [🏆 26개 왕국 패권 랭킹 & 장군 레이더] 모달 -->
+    <div id="worldRankModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-2xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-amber-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-amber-300">🏆 26개 왕국 실시간 패권 랭킹 & 6대 지역 장군 추적</h2>
+                <button onclick="toggleModal('worldRankModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-xs">
+                <button onclick="switchRankTab('ranking')" id="rankTabBtn-ranking" class="py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black">🏆 26국 패권 순위</button>
+                <button onclick="switchRankTab('generals')" id="rankTabBtn-generals" class="py-1.5 rounded-xl bg-slate-800 text-rose-300 font-bold">👹 6대 지역 장군</button>
+            </div>
+            <div id="rankPane-ranking" class="flex-1 overflow-y-auto space-y-1.5 pr-1 text-xs scrollable-ui"></div>
+            <div id="rankPane-generals" class="hidden flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui"></div>
+        </div>
+    </div>
+
+    <!-- [⚔️ 왕의 3대 특성 트리 · 3슬롯 신화 부적 · 신기 제련] 모달 -->
+    <div id="talentRelicModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-2xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-purple-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-purple-300">⚔️ 왕의 3대 특성(왕도·패도·신탁) · 3슬롯 신화 부적 · 신기 제련</h2>
+                <button onclick="toggleModal('talentRelicModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div id="talentRelicContent" class="flex-1 overflow-y-auto space-y-3 text-xs pr-1 scrollable-ui"></div>
+        </div>
+    </div>
+
+    <!-- [🧬 3대 신화 도감 · 개체 잠재력 · 2분기 진화 · 5대 보직] 모달 -->
+    <div id="codexRosterModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-3xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-emerald-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-emerald-300">🧬 3대 신화 도감 · 개체 잠재력 · 2분기 진화 · 성안 보직</h2>
+                <button onclick="toggleModal('codexRosterModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div class="grid grid-cols-2 gap-1.5 text-xs">
+                <button onclick="switchCodexTab('roster')" id="codexTabBtn-roster" class="py-2 rounded-xl bg-emerald-600 text-slate-950 font-black">⚔️ 보유 군단 & 진화·보직 (<span id="totalOwnedBadge">1</span>)</button>
+                <button onclick="switchCodexTab('codex')" id="codexTabBtn-codex" class="py-2 rounded-xl bg-slate-800 text-slate-300 font-bold">🐉 3대 신화 & 장군 도감 (<span id="codexProgressBadge">1/21</span>)</button>
+            </div>
+            <div id="codexPane-roster" class="flex-1 overflow-y-auto space-y-2.5 pr-1 text-xs scrollable-ui">
+                <div class="bg-slate-900/95 p-2.5 rounded-2xl border border-amber-500/40" id="partySynergyBanner"></div>
+                <div class="bg-slate-900/95 p-2.5 rounded-2xl border border-emerald-500/40">
+                    <div class="font-black text-emerald-300 mb-1.5">⚔️ 정예 출격 4인 파티</div>
+                    <div id="activeSquadGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+                <div class="bg-slate-900/95 p-2.5 rounded-2xl border border-cyan-500/40 space-y-2">
+                    <div class="flex flex-wrap items-center justify-between gap-1">
+                        <span class="font-black text-cyan-300">🏰 성안 가상 보관소 & 종족 특화 보직</span>
+                        <button onclick="bulkSalvageLowTierGarrison()" class="px-2 py-1 rounded-lg bg-amber-600 text-slate-950 font-black text-[10px]">✨ N~R 일괄 환원</button>
+                    </div>
+                    <div id="virtualGarrisonGrid" class="grid grid-cols-1 sm:grid-cols-2 gap-2"></div>
+                </div>
+            </div>
+            <div id="codexPane-codex" class="hidden flex-1 overflow-y-auto pr-1 text-xs scrollable-ui">
+                <div id="collectionCodexGrid" class="grid grid-cols-2 sm:grid-cols-3 gap-2"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- [🗼 100층 무한 신화 시련의 탑] 모달 -->
+    <div id="dungeon100Modal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-lg w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-rose-500 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-rose-300">🗼 100층 무한 신화 시련의 탑</h2>
+                <button onclick="toggleModal('dungeon100Modal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div id="dungeon100Content" class="flex-1 overflow-y-auto space-y-2.5 text-xs scrollable-ui"></div>
+        </div>
+    </div>
+
+    <!-- 서브 드로어 패널들 -->
+    <div id="diplomacyDrawer" class="hidden fixed left-1/2 -translate-x-1/2 top-24 z-40 rpg-panel rounded-2xl p-3 w-[min(94vw,380px)] scrollable-ui max-h-[60dvh] overflow-y-auto space-y-2 text-xs">
+        <div class="flex justify-between items-center pb-1 border-b border-slate-700">
+            <span class="font-black text-indigo-300">🕵️ 26개 왕국 외교 · 첩보 CCTV · 동맹 파기/배신</span>
+            <button onclick="toggleDrawer('diplomacyDrawer')" class="text-slate-300 px-2 py-0.5 bg-slate-800 rounded font-bold">✕</button>
+        </div>
+        <div id="diplomacyList" class="space-y-1.5 text-[11px]"></div>
+    </div>
+
+    <div id="royalDrawer" class="hidden fixed left-1/2 -translate-x-1/2 top-24 z-40 rpg-panel rounded-2xl p-3 w-[min(94vw,380px)] scrollable-ui max-h-[60dvh] overflow-y-auto space-y-2 text-xs">
+        <div class="flex justify-between items-center pb-1 border-b border-slate-700">
+            <span class="font-black text-pink-300">💍 왕실 혼인 · 배우자 권능</span>
+            <button onclick="toggleDrawer('royalDrawer')" class="text-slate-300 px-2 py-0.5 bg-slate-800 rounded font-bold">✕</button>
+        </div>
+        <div id="royalFamilyStatus" class="bg-slate-900/90 p-2 rounded-lg border border-slate-700 space-y-1 text-[11px]"></div>
+        <div id="royalMarriageOptions" class="space-y-1.5 text-[11px]"></div>
+    </div>
+
+    <!-- 좌측 조이스틱 & 우측 168x168 부채꼴 전투 패드 -->
+    <div id="joystickZone"><div id="joystickKnob"></div></div>
+    <div id="combatArcCluster">
+        <button id="btnPrimaryAtk" ontouchstart="handleTouchBtn(event, triggerPrimaryAttack)" onclick="triggerPrimaryAttack()" style="right:4px;bottom:4px;width:64px;height:64px;" class="action-btn pointer-events-auto rounded-full border-blue-400 flex flex-col items-center justify-center">
+            <span class="text-xl leading-none">⚔️</span><span class="text-[9.5px] font-black text-blue-200 mt-0.5">검기</span><div id="cd-primary" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnWhirlwind" ontouchstart="handleTouchBtn(event, triggerWhirlwindSkill)" onclick="triggerWhirlwindSkill()" style="right:76px;bottom:8px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-amber-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">⚡</span><span class="text-[8.5px] font-bold text-amber-300">일섬</span><div id="cd-whirlwind" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnCapture" ontouchstart="handleTouchBtn(event, triggerCaptureThrow)" onclick="triggerCaptureThrow()" style="right:68px;bottom:62px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-emerald-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">🔮</span><span class="text-[8.5px] font-bold text-emerald-300">포획</span><div id="cd-capture" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnDash" ontouchstart="handleTouchBtn(event, triggerDash)" onclick="triggerDash()" style="right:14px;bottom:76px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-cyan-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">💨</span><span class="text-[8.5px] font-bold text-cyan-300">대시</span><div id="cd-dash" class="cooldown-overlay" style="height:0%"></div>
+        </button>
+        <button id="btnAvatar" ontouchstart="handleTouchBtn(event, triggerAvatarTransform)" onclick="triggerAvatarTransform()" style="right:118px;bottom:56px;width:46px;height:46px;" class="action-btn pointer-events-auto rounded-full border-orange-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">🔥</span><span class="text-[8.5px] font-black text-orange-200">빙의</span>
+        </button>
+        <button id="btnStance" ontouchstart="handleTouchBtn(event, toggleSquadStance)" onclick="toggleSquadStance()" style="right:116px;bottom:6px;width:44px;height:44px;" class="action-btn pointer-events-auto rounded-full border-pink-400 flex flex-col items-center justify-center">
+            <span class="text-sm leading-none">🔄</span><span class="text-[8.5px] font-bold text-emerald-300" id="btnStanceLabel">호위</span>
+        </button>
+    </div>
+
+    <!-- 토스트 알림 -->
+    <div id="toastBanner" class="fixed top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-none transition-all duration-300 opacity-0 -translate-y-3 max-w-[92vw]">
+        <div class="rpg-panel border-amber-400 px-3.5 py-1.5 rounded-full text-xs font-bold text-amber-200 shadow-xl flex items-center gap-1.5">
+            <span id="toastIcon">⚡</span><span id="toastText" class="truncate">알림</span>
+        </div>
+    </div>
+
+    <!-- 올림푸스 만신전 모달 -->
+    <div id="olympusModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-2xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-yellow-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-yellow-500/30">
+                <h2 class="text-base font-black text-yellow-300">⚡ 올림푸스 만신전: 인간형 5주신 가디언 도전</h2>
+                <button onclick="toggleModal('olympusModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div id="olympusGodsList" class="flex-1 overflow-y-auto space-y-2 pr-1 text-xs scrollable-ui"></div>
+        </div>
+    </div>
+
+    <!-- 카드팩 소환 모달 -->
+    <div id="cardPackModal" class="hidden fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-xl w-full max-h-[88vh] rounded-3xl p-4 flex flex-col border-2 border-amber-400 space-y-3">
+            <div class="flex items-center justify-between pb-2 border-b border-slate-800">
+                <h2 class="text-base font-black text-amber-300">🃏 3대 신화 몬스터 & 유물 부적 소환</h2>
+                <button onclick="toggleModal('cardPackModal')" class="px-2.5 py-1 rounded-lg bg-slate-800 text-xs font-bold">닫기 ✕</button>
+            </div>
+            <div class="grid grid-cols-3 gap-2 text-xs">
+                <button onclick="openMonsterCardPack('basic')" class="p-2.5 rounded-2xl bg-slate-900 border-2 border-sky-400/60 flex flex-col items-center">
+                    <span class="text-2xl">📘</span><span class="font-black text-sky-200 mt-1">모험가 팩</span><span class="mt-1 px-2 py-0.5 rounded-full bg-sky-900 text-cyan-200 font-bold text-[10px]">120 💎</span>
+                </button>
+                <button onclick="openMonsterCardPack('mythic')" class="p-2.5 rounded-2xl bg-purple-950/70 border-2 border-amber-400 flex flex-col items-center">
+                    <span class="text-2xl">📙</span><span class="font-black text-amber-200 mt-1">신화 팩</span><span class="mt-1 px-2 py-0.5 rounded-full bg-amber-600 text-slate-950 font-black text-[10px]">400 💎</span>
+                </button>
+                <button onclick="openMonsterCardPack('relic')" class="p-2.5 rounded-2xl bg-rose-950/70 border-2 border-pink-400 flex flex-col items-center">
+                    <span class="text-2xl">🧿</span><span class="font-black text-pink-200 mt-1">신화 부적함</span><span class="mt-1 px-2 py-0.5 rounded-full bg-pink-500 text-slate-950 font-black text-[10px]">500 💎</span>
+                </button>
+            </div>
+            <div id="cardPackResultArea" class="flex-1 overflow-y-auto min-h-[180px] bg-slate-950/80 rounded-2xl p-3 border border-slate-800 flex flex-wrap items-center justify-center gap-2 scrollable-ui">
+                <div class="text-center text-xs text-slate-400 py-8">한국·일본·그리스 3대 신화 영수와 신화 부적을 소환하세요! ✨</div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 시작 타이틀 모달 -->
+    <div id="startModal" class="fixed inset-0 z-50 bg-slate-950/92 backdrop-blur-md flex items-center justify-center p-3 scrollable-ui">
+        <div class="rpg-panel max-w-md w-full rounded-3xl p-5 border-2 border-amber-400 shadow-2xl space-y-3.5">
+            <div class="text-center space-y-1">
+                <div class="inline-block px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-400/50 text-amber-300 text-[11px] font-bold">
+                    🦉 v24 아테나의 신화 오디세이 · 8대 차원 포탈 & 스토리 월드 에디션
+                </div>
+                <h1 class="text-2xl font-black text-transparent bg-clip-text bg-gradient-to-r from-amber-200 via-yellow-400 to-orange-400">
+                    신화 영지전: 올림푸스의 지배자
+                </h1>
+                <p class="text-xs text-slate-300 leading-relaxed">
+                    저마다의 신화 사연이 깃든 <b>8대 차원 포탈 영지</b>를 넘나들며,<br>
+                    <b>지혜의 여신 아테나</b>의 안내 아래 25명의 경쟁 왕국을 제패하세요!
+                </p>
+            </div>
+            <div class="grid grid-cols-3 gap-1.5 text-xs">
+                <button type="button" onclick="selectHeroClass('blade')" id="cls-blade" class="p-2 rounded-xl bg-blue-950/70 border-2 border-blue-400 text-left">
+                    <div class="font-bold text-blue-200">⚔️ 패왕 검사</div><div class="text-[10px] text-slate-400">패도 특화·강력 검기</div>
+                </button>
+                <button type="button" onclick="selectHeroClass('tamer')" id="cls-tamer" class="p-2 rounded-xl bg-slate-900/80 border border-slate-700 text-left">
+                    <div class="font-bold text-emerald-300">🔮 신수 조련사</div><div class="text-[10px] text-slate-400">신탁 특화·포획/빙의</div>
+                </button>
+                <button type="button" onclick="selectHeroClass('mage')" id="cls-mage" class="p-2 rounded-xl bg-slate-900/80 border border-slate-700 text-left">
+                    <div class="font-bold text-purple-300">👑 제왕 군주</div><div class="text-[10px] text-slate-400">왕도 특화·내정/군단</div>
+                </button>
+            </div>
+            <div class="flex flex-col gap-2 pt-1">
+                <input type="text" id="playerNameInput" value="태초의 영지" maxlength="10" placeholder="왕국/군주 이름" class="w-full px-3 py-2.5 rounded-xl bg-slate-900 border border-amber-500/50 text-sm text-white text-center font-bold">
+                <div class="flex gap-2">
+                    <button onclick="startNewGame()" class="flex-1 py-3 rounded-xl bg-gradient-to-r from-amber-500 to-orange-600 text-slate-950 font-black text-sm shadow-lg">⚔️ 신화 대륙 출정</button>
+                    <button id="btnContinueSave" onclick="loadSavedGame()" class="hidden flex-1 py-3 rounded-xl bg-gradient-to-r from-emerald-500 to-teal-600 text-slate-950 font-black text-sm shadow-lg">💾 이어하기</button>
+                </div>
+            </div>
+        </div>
+    </div>
+
+<script>
+// ============================================================================
+// 1. DISTINCT MULTI-PART SPRITE ENGINE (3 MYTHOLOGIES + HUMANOID OLYMPUS GODS)
+// ============================================================================
+const ArtSprites = {}, CelSpriteCache = {};
+function createOffscreen(w, h, drawFn) {
+    const c = document.createElement('canvas'); c.width = w; c.height = h;
+    const g = c.getContext('2d'); g.imageSmoothingEnabled = false;
+    drawFn(g, w, h); return c;
+}
+
+function getCelHumanSprite(roleType, mainCol, capeCol, hairCol, dir = 'down', frame = 0) {
+    const key = `hum_${roleType}_${mainCol}_${capeCol}_${hairCol}_${dir}_${frame}`;
+    if (CelSpriteCache[key]) return CelSpriteCache[key];
+    const c = createOffscreen(64, 72, (g) => {
+        const ink = '#1a1523', bob = frame === 1 ? -2 : 0, legSwing = frame === 1 ? 3 : -2;
+        g.save();
+        if (dir === 'left') { g.translate(64, 0); g.scale(-1, 1); }
+        const isSide = (dir === 'left' || dir === 'right'), isBack = (dir === 'up');
+        const isGod = roleType.startsWith('god_');
+
+        if (isGod) {
+            g.strokeStyle = '#fde047'; g.lineWidth = 2.5;
+            g.beginPath(); g.arc(32, 22 + bob, 20, 0, Math.PI * 2); g.stroke();
+        }
+        g.fillStyle = 'rgba(15, 23, 42, 0.36)'; g.beginPath(); g.ellipse(32, 64, 15, 6, 0, 0, Math.PI * 2); g.fill();
+        if (capeCol) {
+            g.fillStyle = capeCol; g.strokeStyle = ink; g.lineWidth = 2.2;
+            g.beginPath();
+            if (isSide) { g.moveTo(28, 30 + bob); g.quadraticCurveTo(10, 42 + bob, 12 - frame * 2, 56); g.lineTo(26, 54); }
+            else { g.moveTo(20, 30 + bob); g.lineTo(14 - frame, 57); g.lineTo(50 + frame, 57); g.lineTo(44, 30 + bob); }
+            g.closePath(); g.fill(); g.stroke();
+        }
+        g.lineWidth = 2.2; g.strokeStyle = ink; g.fillStyle = isGod ? '#f8fafc' : '#334155';
+        g.beginPath(); g.roundRect(23, 48 + legSwing * 0.4, 7, 14, 3); g.fill(); g.stroke();
+        g.beginPath(); g.roundRect(34, 48 - legSwing * 0.4, 7, 14, 3); g.fill(); g.stroke();
+        g.fillStyle = mainCol; g.beginPath(); g.roundRect(21, 29 + bob, 22, 21, 5); g.fill(); g.stroke();
+
+        if (roleType === 'god_zeus') {
+            g.strokeStyle = '#facc15'; g.lineWidth = 3;
+            g.beginPath(); g.moveTo(48, 56 + bob); g.lineTo(44, 14 + bob); g.lineTo(52, 8 + bob); g.lineTo(46, 2 + bob); g.stroke();
+        } else if (roleType === 'god_poseidon') {
+            g.strokeStyle = '#38bdf8'; g.lineWidth = 2.5;
+            g.beginPath(); g.moveTo(47, 56 + bob); g.lineTo(47, 12 + bob); g.moveTo(41, 18 + bob); g.lineTo(41, 8 + bob); g.moveTo(53, 18 + bob); g.lineTo(53, 8 + bob); g.moveTo(41, 18 + bob); g.lineTo(53, 18 + bob); g.stroke();
+        } else if (roleType === 'god_athena') {
+            g.fillStyle = '#facc15'; g.beginPath(); g.arc(18, 38 + bob, 9, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.strokeStyle = '#e2e8f0'; g.lineWidth = 2.5; g.beginPath(); g.moveTo(47, 56 + bob); g.lineTo(47, 8 + bob); g.stroke();
+        } else if (roleType === 'god_hades') {
+            g.strokeStyle = '#c084fc'; g.lineWidth = 2.5;
+            g.beginPath(); g.moveTo(47, 56 + bob); g.lineTo(47, 18 + bob); g.moveTo(42, 18 + bob); g.lineTo(42, 7 + bob); g.moveTo(52, 18 + bob); g.lineTo(52, 7 + bob); g.moveTo(42, 18 + bob); g.lineTo(52, 18 + bob); g.stroke();
+        } else if (roleType === 'king' || roleType === 'soldier' || roleType === 'god_ares') {
+            g.save(); g.translate(isSide ? 42 : 46, 38 + bob); g.rotate(isSide ? -0.55 : -0.35);
+            g.fillStyle = roleType === 'god_ares' ? '#f43f5e' : '#38bdf8'; g.strokeStyle = ink; g.lineWidth = 2;
+            g.beginPath(); g.moveTo(-3, 0); g.lineTo(-3, -26); g.lineTo(0, -32); g.lineTo(3, -26); g.lineTo(3, 0); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = '#facc15'; g.fillRect(-6, 0, 12, 3.5); g.restore();
+        }
+
+        g.fillStyle = '#fed7aa'; g.strokeStyle = ink; g.lineWidth = 2.2; g.beginPath(); g.arc(32, 19 + bob, 11.5, 0, Math.PI * 2); g.fill(); g.stroke();
+        g.fillStyle = hairCol; g.beginPath(); g.moveTo(20, 20 + bob); g.quadraticCurveTo(19, 6 + bob, 32, 6 + bob); g.quadraticCurveTo(45, 6 + bob, 44, 20 + bob); g.closePath(); g.fill(); g.stroke();
+        if (roleType === 'god_zeus') {
+            g.fillStyle = '#f8fafc'; g.beginPath(); g.moveTo(24, 24 + bob); g.lineTo(32, 34 + bob); g.lineTo(40, 24 + bob); g.closePath(); g.fill(); g.stroke();
+        }
+        if (!isBack) {
+            const ex = isSide ? 4 : 0; g.fillStyle = isGod ? '#facc15' : '#0f172a';
+            g.beginPath(); g.ellipse(27.5 + ex, 21 + bob, 2, 2.8, 0, 0, Math.PI * 2); g.fill();
+            g.beginPath(); g.ellipse(36.5 + ex, 21 + bob, 2, 2.8, 0, 0, Math.PI * 2); g.fill();
+        }
+        if (roleType === 'king' || isGod) {
+            g.fillStyle = '#facc15'; g.strokeStyle = ink; g.lineWidth = 1.8;
+            g.beginPath(); g.moveTo(24, 9 + bob); g.lineTo(23, 3 + bob); g.lineTo(28, 6 + bob); g.lineTo(32, 2 + bob); g.lineTo(36, 6 + bob); g.lineTo(41, 3 + bob); g.lineTo(40, 9 + bob); g.closePath(); g.fill(); g.stroke();
+        }
+        g.restore();
+    });
+    CelSpriteCache[key] = c; return c;
+}
+
+function getCelMonsterSprite(m, dir = 'right', frame = 0) {
+    const arch = m.spriteArch || 'golem';
+    const key = `mon3m_${m.typeId}_${arch}_${m.color}_${dir}_${frame}`;
+    if (CelSpriteCache[key]) return CelSpriteCache[key];
+    const c = createOffscreen(96, 96, (g) => {
+        const ink = '#1a1523', col = m.color || '#38bdf8', sub = m.subColor || '#fef08a';
+        const bob = frame === 1 ? -2.5 : 0, wingFlap = frame === 1 ? -6 : 4;
+        g.save();
+        if (dir === 'left') { g.translate(96, 0); g.scale(-1, 1); }
+
+        g.fillStyle = 'rgba(15, 23, 42, 0.38)'; g.beginPath(); g.ellipse(48, 82, 26, 10, 0, 0, Math.PI * 2); g.fill();
+        g.strokeStyle = ink; g.lineWidth = 2.4; g.lineJoin = 'round'; g.lineCap = 'round';
+
+        if (arch === 'golem') {
+            g.fillStyle = '#475569';
+            g.beginPath(); g.roundRect(14, 34 + bob, 16, 32, 6); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(66, 34 + bob, 16, 32, 6); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(30, 64, 14, 18, 5); g.fill(); g.stroke();
+            g.beginPath(); g.roundRect(52, 64, 14, 18, 5); g.fill(); g.stroke();
+            g.fillStyle = col; g.beginPath(); g.roundRect(24, 24 + bob, 48, 44, 12); g.fill(); g.stroke();
+            g.fillStyle = sub; g.beginPath(); g.arc(22, 34 + bob, 10, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.arc(74, 34 + bob, 10, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#38bdf8'; g.beginPath(); g.moveTo(48, 36 + bob); g.lineTo(56, 46 + bob); g.lineTo(48, 56 + bob); g.lineTo(40, 46 + bob); g.closePath(); g.fill(); g.stroke();
+        } else if (arch === 'kr_gumiho') {
+            for (let t = -3; t <= 3; t++) {
+                g.save(); g.translate(28, 54 + bob); g.rotate(t * 0.25 - 0.3);
+                g.fillStyle = col; g.beginPath(); g.ellipse(-13, 0, 15, 5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+                g.fillStyle = sub; g.beginPath(); g.arc(-23, 0, 4.5, 0, Math.PI * 2); g.fill(); g.restore();
+            }
+            g.fillStyle = col; g.beginPath(); g.ellipse(46, 58 + bob, 16, 10, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.arc(58, 42 + bob, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.moveTo(50, 32 + bob); g.lineTo(48, 17 + bob); g.lineTo(56, 30 + bob); g.closePath(); g.fill(); g.stroke();
+            g.beginPath(); g.moveTo(58, 31 + bob); g.lineTo(64, 17 + bob); g.lineTo(66, 32 + bob); g.closePath(); g.fill(); g.stroke();
+        } else if (arch === 'kr_haetae') {
+            g.fillStyle = col; g.beginPath(); g.ellipse(45, 56 + bob, 20, 13, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            [[30, 66], [38, 68], [52, 68], [60, 66]].forEach(([lx, ly]) => {
+                g.fillStyle = col; g.beginPath(); g.roundRect(lx - 3, ly, 6, 13, 2); g.fill(); g.stroke();
+                g.fillStyle = '#38bdf8'; g.beginPath(); g.arc(lx, ly + 13, 3.5, 0, Math.PI * 2); g.fill();
+            });
+            g.fillStyle = sub; g.beginPath(); g.arc(58, 40 + bob, 15, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = col; g.beginPath(); g.arc(60, 40 + bob, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#facc15'; g.beginPath(); g.moveTo(62, 30 + bob); g.lineTo(68, 16 + bob); g.lineTo(67, 32 + bob); g.closePath(); g.fill(); g.stroke();
+        } else if (arch === 'kr_dokkaebi') {
+            g.fillStyle = col; g.beginPath(); g.roundRect(28, 30 + bob, 36, 38, 10); g.fill(); g.stroke();
+            g.beginPath(); g.arc(46, 22 + bob, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#facc15';
+            g.beginPath(); g.moveTo(38, 14 + bob); g.lineTo(34, 4 + bob); g.lineTo(42, 11 + bob); g.closePath(); g.fill(); g.stroke();
+            g.beginPath(); g.moveTo(54, 14 + bob); g.lineTo(58, 4 + bob); g.lineTo(50, 11 + bob); g.closePath(); g.fill(); g.stroke();
+            g.save(); g.translate(68, 48 + bob); g.rotate(-0.4);
+            g.fillStyle = '#78350f'; g.beginPath(); g.roundRect(-5, -28, 11, 34, 4); g.fill(); g.stroke();
+            g.fillStyle = '#facc15'; g.fillRect(-6, -22, 3, 3); g.fillRect(4, -14, 3, 3); g.restore();
+            g.fillStyle = '#38bdf8'; g.beginPath(); g.arc(18, 28 + bob * 1.5, 5, 0, Math.PI * 2); g.fill();
+        } else if (arch === 'kr_bulgasari') {
+            g.fillStyle = col; g.beginPath(); g.ellipse(46, 56 + bob, 24, 16, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            [[28, 66], [38, 68], [54, 68], [62, 66]].forEach(([lx, ly]) => { g.beginPath(); g.roundRect(lx - 4, ly, 8, 13, 3); g.fill(); g.stroke(); });
+            g.beginPath(); g.arc(64, 46 + bob, 13, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#e2e8f0'; g.beginPath(); g.moveTo(73, 44 + bob); g.lineTo(86, 32 + bob); g.lineTo(75, 50 + bob); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = sub; g.beginPath(); g.arc(46, 56 + bob, 6, 0, Math.PI * 2); g.fill();
+        } else if (arch === 'kr_dragon') {
+            g.strokeStyle = ink; g.lineWidth = 14; g.beginPath(); g.moveTo(20, 62 + bob); g.bezierCurveTo(32, 36, 48, 72, 62, 36 + bob); g.stroke();
+            g.strokeStyle = col; g.lineWidth = 10; g.stroke();
+            g.fillStyle = col; g.beginPath(); g.ellipse(64, 32 + bob, 12, 8, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.strokeStyle = sub; g.lineWidth = 2; g.beginPath(); g.moveTo(58, 25 + bob); g.lineTo(52, 12 + bob); g.moveTo(63, 24 + bob); g.lineTo(60, 11 + bob); g.stroke();
+            g.fillStyle = '#fde047'; g.beginPath(); g.arc(78, 42 + bob, 5, 0, Math.PI * 2); g.fill();
+        } else if (arch === 'jp_tengu') {
+            g.fillStyle = '#1e293b';
+            g.beginPath(); g.moveTo(42, 42 + bob); g.quadraticCurveTo(16, 16 + wingFlap, 10, 38 + wingFlap); g.lineTo(34, 52); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = col; g.beginPath(); g.roundRect(34, 32 + bob, 24, 32, 6); g.fill(); g.stroke();
+            g.fillStyle = '#ef4444'; g.beginPath(); g.arc(46, 22 + bob, 10, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#facc15'; g.beginPath(); g.moveTo(55, 21 + bob); g.lineTo(65, 24 + bob); g.lineTo(55, 26 + bob); g.closePath(); g.fill(); g.stroke();
+        } else if (arch === 'jp_oni') {
+            g.fillStyle = col; g.beginPath(); g.roundRect(26, 28 + bob, 40, 40, 10); g.fill(); g.stroke();
+            g.beginPath(); g.arc(46, 20 + bob, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#f8fafc'; g.beginPath(); g.moveTo(44, 10 + bob); g.lineTo(46, 1 + bob); g.lineTo(49, 10 + bob); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = '#334155'; g.fillRect(66, 20 + bob, 8, 44);
+        } else if (arch === 'jp_kappa') {
+            g.fillStyle = '#78350f'; g.beginPath(); g.ellipse(36, 52 + bob, 13, 18, -0.2, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = col; g.beginPath(); g.roundRect(34, 36 + bob, 22, 28, 10); g.fill(); g.stroke();
+            g.beginPath(); g.arc(46, 26 + bob, 11, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#38bdf8'; g.beginPath(); g.ellipse(46, 16 + bob, 8, 3, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+        } else if (arch === 'jp_weasel') {
+            g.fillStyle = col; g.beginPath(); g.ellipse(46, 54 + bob, 20, 9, -0.15, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.arc(62, 42 + bob, 10, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#e2e8f0'; g.beginPath(); g.moveTo(56, 54 + bob); g.lineTo(74, 48 + bob); g.lineTo(66, 62 + bob); g.closePath(); g.fill(); g.stroke();
+        } else if (arch === 'gr_griffin') {
+            g.fillStyle = sub; g.beginPath(); g.moveTo(42, 42 + bob); g.quadraticCurveTo(22, 14 + wingFlap, 14, 28 + wingFlap); g.quadraticCurveTo(26, 38, 38, 46 + bob); g.closePath(); g.fill(); g.stroke();
+            g.fillStyle = col; g.beginPath(); g.ellipse(44, 58 + bob, 20, 12, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.beginPath(); g.arc(58, 40 + bob, 13, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#f59e0b'; g.beginPath(); g.moveTo(69, 37 + bob); g.lineTo(79, 41 + bob); g.lineTo(69, 45 + bob); g.closePath(); g.fill(); g.stroke();
+        } else if (arch === 'gr_hydra') {
+            g.fillStyle = col; g.beginPath(); g.ellipse(48, 58 + bob, 22, 16, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            [[-18, -24], [-4, -34], [10, -32], [22, -20]].forEach(([ox, oy]) => {
+                const hx = 48 + ox, hy = 46 + oy + bob;
+                g.strokeStyle = ink; g.lineWidth = 7; g.beginPath(); g.moveTo(48 + ox * 0.4, 48 + bob); g.lineTo(hx, hy); g.stroke();
+                g.strokeStyle = col; g.lineWidth = 4.5; g.stroke();
+                g.fillStyle = col; g.strokeStyle = ink; g.lineWidth = 2; g.beginPath(); g.ellipse(hx + 3, hy, 8, 5.5, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            });
+        } else if (arch === 'gr_cerberus') {
+            g.fillStyle = col; g.beginPath(); g.ellipse(46, 58 + bob, 20, 12, 0, 0, Math.PI * 2); g.fill(); g.stroke();
+            [[56, 32], [64, 42], [56, 50]].forEach(([hx, hy]) => {
+                g.fillStyle = col; g.beginPath(); g.arc(hx, hy + bob, 8.5, 0, Math.PI * 2); g.fill(); g.stroke();
+                g.fillStyle = '#ef4444'; g.beginPath(); g.arc(hx + 3, hy - 1 + bob, 1.8, 0, Math.PI * 2); g.fill();
+            });
+        } else {
+            g.fillStyle = col; g.beginPath(); g.roundRect(28, 32 + bob, 40, 34, 10); g.fill(); g.stroke();
+            g.beginPath(); g.arc(48, 25 + bob, 12, 0, Math.PI * 2); g.fill(); g.stroke();
+            g.fillStyle = '#fef3c7';
+            g.beginPath(); g.moveTo(37, 22 + bob); g.quadraticCurveTo(22, 16 + bob, 26, 7 + bob); g.lineTo(39, 18 + bob); g.closePath(); g.fill(); g.stroke();
+            g.beginPath(); g.moveTo(59, 22 + bob); g.quadraticCurveTo(74, 16 + bob, 70, 7 + bob); g.lineTo(57, 18 + bob); g.closePath(); g.fill(); g.stroke();
+        }
+        g.restore();
+    });
+    CelSpriteCache[key] = c; return c;
+}
+
+function bakeWorldArt() {
+    const bakeTile = (base, dark, light, flowers) => createOffscreen(256, 256, (g) => {
+        g.fillStyle = base; g.fillRect(0, 0, 256, 256);
+        for (let i = 0; i < 42; i++) {
+            const gx = (i * 67 + 10) % 244, gy = (i * 113 + 14) % 244;
+            g.fillStyle = i % 2 === 0 ? light : dark;
+            g.fillRect(gx, gy, 2, 4); g.fillRect(gx - 2, gy + 1, 2, 3); g.fillRect(gx + 2, gy + 1, 2, 3);
+        }
+        if (flowers) {
+            const cols = ['#fb923c', '#facc15', '#ffffff', '#c084fc', '#f43f5e'];
+            for (let f = 0; f < 16; f++) { const fx = (f * 97 + 18) % 240, fy = (f * 151 + 16) % 240; g.fillStyle = cols[f % cols.length]; g.fillRect(fx - 2, fy, 5, 2); g.fillRect(fx, fy - 2, 2, 5); }
+        }
+    });
+    ArtSprites.tiles = {
+        c_meadow: bakeTile('#7ec850', '#4f9a32', '#9be068', true),
+        c_ocean: bakeTile('#0284c7', '#0369a1', '#38bdf8', false),
+        c_volcano: bakeTile('#7f1d1d', '#450a0a', '#991b1b', false),
+        c_frost: bakeTile('#93c5fd', '#60a5fa', '#dbeafe', false),
+        c_abyss: bakeTile('#312e81', '#1e1b4b', '#4338ca', false),
+        c_olympus: bakeTile('#eab308', '#ca8a04', '#fef08a', true)
+    };
+
+    const makeTree = (cDark, cMid, cLight, isPine) => createOffscreen(72, 88, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = 'rgba(15, 23, 42, 0.34)'; g.beginPath(); g.ellipse(36, 78, 22, 8, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = ink; g.fillRect(30, 56, 12, 22); g.fillStyle = '#78350f'; g.fillRect(32, 56, 8, 20);
+        if (isPine) {
+            [[36, 56, 26], [36, 40, 21], [36, 24, 15]].forEach(([cx, cy, w]) => {
+                g.fillStyle = ink; g.beginPath(); g.moveTo(cx, cy - 18); g.lineTo(cx - w - 2, cy + 8); g.lineTo(cx + w + 2, cy + 8); g.closePath(); g.fill();
+                g.fillStyle = cDark; g.beginPath(); g.moveTo(cx, cy - 15); g.lineTo(cx - w, cy + 6); g.lineTo(cx + w, cy + 6); g.closePath(); g.fill();
+                g.fillStyle = cMid; g.beginPath(); g.moveTo(cx, cy - 15); g.lineTo(cx - w + 4, cy + 2); g.lineTo(cx + w - 4, cy + 2); g.closePath(); g.fill();
+            });
+        } else {
+            g.fillStyle = ink; g.beginPath(); g.arc(36, 36, 24, 0, Math.PI * 2); g.fill();
+            g.fillStyle = cDark; g.beginPath(); g.arc(36, 38, 22, 0, Math.PI * 2); g.fill();
+            g.fillStyle = cMid; g.beginPath(); g.arc(36, 33, 19, 0, Math.PI * 2); g.fill();
+            g.fillStyle = cLight; g.beginPath(); g.arc(33, 27, 12, 0, Math.PI * 2); g.fill();
+        }
+    });
+    ArtSprites.treeGreen = makeTree('#2d6a4f', '#52b788', '#95d5b2', false);
+    ArtSprites.treePine = makeTree('#1b4332', '#2d6a4f', '#52b788', true);
+
+    const buildCottage = (roofMain, roofDark) => createOffscreen(132, 120, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = 'rgba(15, 23, 42, 0.34)'; g.beginPath(); g.ellipse(66, 104, 48, 12, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = ink; g.fillRect(84, 16, 16, 26); g.fillStyle = '#64748b'; g.fillRect(86, 18, 12, 22);
+        g.fillStyle = ink; g.fillRect(26, 56, 76, 44); g.fillStyle = '#f5f0dc'; g.fillRect(28, 58, 72, 40);
+        g.fillStyle = ink; g.fillRect(72, 72, 16, 26); g.fillStyle = '#ea580c'; g.fillRect(74, 74, 12, 24);
+        g.fillStyle = ink; g.fillRect(38, 70, 18, 14); g.fillStyle = '#38bdf8'; g.fillRect(40, 72, 14, 10);
+        g.fillStyle = ink; g.beginPath(); g.moveTo(46, 16); g.lineTo(18, 58); g.lineTo(108, 58); g.lineTo(86, 22); g.closePath(); g.fill();
+        g.fillStyle = roofMain; g.beginPath(); g.moveTo(46, 19); g.lineTo(22, 55); g.lineTo(104, 55); g.lineTo(84, 25); g.closePath(); g.fill();
+        g.strokeStyle = roofDark; g.lineWidth = 1.5; for (let rx = 32; rx <= 96; rx += 7) { g.beginPath(); g.moveTo(rx, 54); g.lineTo(rx - 6, 24); g.stroke(); }
+        g.fillStyle = '#2d6a4f'; g.fillRect(54, 34, 14, 8); g.fillRect(62, 42, 20, 10);
+        g.fillStyle = ink; g.fillRect(14, 82, 8, 18); g.fillStyle = '#dc2626'; g.fillRect(15, 83, 6, 8);
+    });
+
+    const buildPalace = (bannerMain, roofMain, isPlayer) => createOffscreen(184, 176, (g) => {
+        const ink = '#1e293b';
+        g.fillStyle = 'rgba(15, 23, 42, 0.38)'; g.beginPath(); g.ellipse(92, 158, 76, 16, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = ink; g.fillRect(24, 58, 136, 92); g.fillStyle = '#cbd5e1'; g.fillRect(26, 60, 132, 88);
+        [36, 56, 114, 134].forEach((wx, idx) => {
+            g.fillStyle = ink; g.beginPath(); g.arc(wx + 7, 78, 7, Math.PI, 0); g.lineTo(wx + 14, 96); g.lineTo(wx, 96); g.closePath(); g.fill();
+            g.fillStyle = idx % 2 === 0 ? '#38bdf8' : '#facc15'; g.fillRect(wx + 2, 78, 5, 16);
+            g.fillStyle = idx % 2 === 0 ? '#f43f5e' : '#a855f7'; g.fillRect(wx + 7, 78, 5, 16);
+        });
+        [42, 128].forEach(bx => { g.fillStyle = ink; g.fillRect(bx, 102, 14, 24); g.fillStyle = bannerMain; g.fillRect(bx + 1, 103, 12, 21); });
+        g.fillStyle = ink; g.fillRect(68, 28, 48, 124); g.fillStyle = '#e2e8f0'; g.fillRect(70, 30, 44, 120);
+        g.fillStyle = '#f59e0b'; g.fillRect(76, 104, 32, 48); g.fillStyle = '#dc2626'; g.fillRect(80, 108, 24, 44);
+        g.fillStyle = '#facc15'; for (let sy = 112; sy < 150; sy += 6) g.fillRect(80, sy, 24, 2);
+        g.fillStyle = ink; g.beginPath(); g.moveTo(92, 6); g.lineTo(62, 34); g.lineTo(122, 34); g.closePath(); g.fill();
+        g.fillStyle = roofMain; g.beginPath(); g.moveTo(92, 9); g.lineTo(66, 32); g.lineTo(118, 32); g.closePath(); g.fill();
+        g.fillStyle = '#facc15'; g.fillRect(91, 0, 2, 10); g.fillStyle = isPlayer ? '#38bdf8' : '#f43f5e'; g.fillRect(93, 0, 14, 7);
+    });
+
+    ArtSprites.houseRed = buildCottage('#ea580c', '#9a3412');
+    ArtSprites.manorBlue = buildCottage('#d97706', '#92400e');
+    ArtSprites.castleGrand = buildPalace('#dc2626', '#b91c1c', false);
+    ArtSprites.playerCastle = buildPalace('#1d4ed8', '#0284c7', true);
+    ArtSprites.greekRuins = createOffscreen(120, 96, (g) => {
+        const ink = '#1e293b'; g.fillStyle = ink; g.fillRect(14, 68, 92, 16); g.fillStyle = '#64748b'; g.fillRect(16, 70, 88, 12);
+        [[24, 28, 42], [54, 28, 42], [84, 46, 24]].forEach(([x, y, h]) => { g.fillStyle = ink; g.fillRect(x - 2, y - 2, 16, h + 4); g.fillStyle = '#cbd5e1'; g.fillRect(x, y, 12, h); });
+    });
+    ArtSprites.turretTower = createOffscreen(36, 52, (g) => {
+        const ink = '#1e293b'; g.fillStyle = ink; g.fillRect(8, 14, 20, 34); g.fillStyle = '#94a3b8'; g.fillRect(10, 16, 16, 30);
+        g.fillStyle = ink; g.fillRect(5, 6, 26, 10); g.fillStyle = '#38bdf8'; g.fillRect(7, 8, 22, 6);
+    });
+}
+bakeWorldArt();
+
+// ============================================================================
+// 2. WORLD DATA: 6 CONTINENTS + 2 MYTHIC SANCTUMS (8 PORTAL REALMS WITH LORE)
+// ============================================================================
+const WORLD_WIDTH = 14400, WORLD_HEIGHT = 9600;
+const CONTINENTS = [
+    { id: 'c_meadow', tierNum: 1, name: '1. 에델 초원 (데메테르의 첫 씨앗)', lvRange: 'Lv.1~15', recCP: 1000, statMult: 1.0, bg: '#64b545', x: 0, y: 0, w: 4800, h: 4800, portalX: 4550, portalY: 2400, nextId: 'c_ocean',
+      loreStory: '대지의 여신 데메테르가 인간과 신수들의 공존을 축복하며 첫 황금 씨앗을 심은 태초의 낙원입니다. 초보 군주들이 첫 영지를 세우고 야생 영수와 교감하는 출발점입니다.',
+      realmBuffLabel: '🌾 데메테르의 축복: 포획 성공률 +15% & 초원 영수 친화',
+      genId: 'gen_dokkaebi', genName: '혈각 도깨비장군 · 치우의 선봉', genMyth: '한국 신화', genArch: 'kr_dokkaebi', genCol: '#dc2626', genSub: '#38bdf8', genBuff: '출격 군단 공격력 +25% & 방어관통 +20%' },
+    { id: 'c_ocean', tierNum: 2, name: '2. 아틀란티스 해안 (포세이돈의 침몰한 왕관)', lvRange: 'Lv.15~30', recCP: 12000, statMult: 3.5, bg: '#0284c7', x: 4800, y: 0, w: 4800, h: 4800, portalX: 9350, portalY: 2400, nextId: 'c_volcano',
+      loreStory: '해신 포세이돈이 분노의 삼지창으로 가라앉힌 고대 해양 제국의 해안 유적입니다. 부서진 대리석 신전 사이로 영혼석 결정이 파도에 밀려옵니다.',
+      realmBuffLabel: '🔱 해신의 조류: 영혼석(💎) 획득량 +25%',
+      genId: 'gen_hydra', genName: '심해제독 · 심연 히드라로드', genMyth: '그리스 신화', genArch: 'gr_hydra', genCol: '#0284c7', genSub: '#bae6fd', genBuff: '전투 중 초당 체력 3% 재생 & 수속성 광역폭발' },
+    { id: 'c_volcano', tierNum: 3, name: '3. 이그니스 화산 (프로메테우스의 불씨)', lvRange: 'Lv.30~50', recCP: 55000, statMult: 11.0, bg: '#7f1d1d', x: 9600, y: 0, w: 4800, h: 4800, portalX: 12000, portalY: 4550, nextId: 'c_frost',
+      loreStory: '티탄 프로메테우스가 올림푸스에서 훔쳐 내려준 태초의 불씨가 꺼지지 않고 타오르는 화염 협곡입니다. 불꽃 속에서 강철을 먹는 불가사리와 오니들이 단련됩니다.',
+      realmBuffLabel: '🔥 티탄의 불꽃: 사냥 시 강화석(⚒️) 획득 +30%',
+      genId: 'gen_bulgasari', genName: '철식 거신장 · 진홍 불가사리왕', genMyth: '한국 신화', genArch: 'kr_bulgasari', genCol: '#991b1b', genSub: '#facc15', genBuff: '받는 피해 -25% & 대장간 제련 비용 30% 할인' },
+    { id: 'c_frost', tierNum: 4, name: '4. 루나 백은 설산 (아르테미스와 구미호의 성역)', lvRange: 'Lv.50~70', recCP: 220000, statMult: 32.0, bg: '#93c5fd', x: 9600, y: 4800, w: 4800, h: 4800, portalX: 9850, portalY: 7200, nextId: 'c_abyss',
+      loreStory: '달의 여신 아르테미스의 은빛 화살과 동방 백두 영산의 천년 구미호 여우불이 교차하는 신비의 설원입니다. 달빛을 받은 영수들의 치명타가 날카로워집니다.',
+      realmBuffLabel: '🌙 은빛 월광: 군단 치명타 피해 +20%',
+      genId: 'gen_gumiho', genName: '천년 호선 · 백모 구미호군주', genMyth: '한국 신화', genArch: 'kr_gumiho', genCol: '#f8fafc', genSub: '#f43f5e', genBuff: '치명타 확률 +25% & 아군 흡혈 +15%' },
+    { id: 'c_abyss', tierNum: 5, name: '5. 타르타로스 심연 (하데스의 망각의 문)', lvRange: 'Lv.70~90', recCP: 850000, statMult: 90.0, bg: '#312e81', x: 4800, y: 4800, w: 4800, h: 4800, portalX: 5050, portalY: 7200, nextId: 'c_olympus',
+      loreStory: '명계의 왕 하데스가 티탄과 오로치, 지옥 삼두견 케르베로스를 봉인한 심연의 요새입니다. 어둠을 이겨낸 자만이 신들의 산으로 오를 자격을 얻습니다.',
+      realmBuffLabel: '💀 명계의 시험: 정예·장군급 개체 출현율 대폭 상승',
+      genId: 'gen_cerberus', genName: '지옥문지기 · 케르베로스 알파', genMyth: '그리스 신화', genArch: 'gr_cerberus', genCol: '#1e1b4b', genSub: '#ef4444', genBuff: '보스·왕국 공성 피해 +40% & 공포 오라' },
+    { id: 'c_olympus', tierNum: 6, name: '6. 올림푸스 천공 신전 (제우스의 황금 옥좌)', lvRange: 'Lv.90~100+', recCP: 3000000, statMult: 240, bg: '#ca8a04', x: 0, y: 4800, w: 4800, h: 4800, portalX: 2400, portalY: 5100, nextId: 'c_meadow',
+      loreStory: '구름 위 신들의 거처이자 동방 청룡이 승천하여 머무는 천상의 성역입니다. 5대 주신 가디언과 패권 제국들이 최후의 지배자를 가리기 위해 격돌합니다.',
+      realmBuffLabel: '⚡ 천공의 패권: 경험치 획득량 +40%',
+      genId: 'gen_dragon', genName: '동방천제 · 창세 청룡대장군', genMyth: '한국 신화', genArch: 'kr_dragon', genCol: '#0ea5e9', genSub: '#fde047', genBuff: '모든 신화 시너지 동시 발동 & 최종 피해 +35%' }
+];
+
+// 2대 비밀 신화 비경 포탈 (기존 6대륙 좌표 내부에 숨겨진 신화적 성지)
+const SECRET_SANCTUMS = [
+    { id: 'sec_forge', name: '7. [비경] 헤파이스토스의 대장간 용광로', lvRange: 'Lv.35+ 비경', recCP: 65000, parentId: 'c_volcano', x: 13200, y: 1400,
+      loreStory: '절름발이 대장장이 신 헤파이스토스가 제우스의 번개와 아킬레우스의 갑옷을 벼려내던 비밀 지하 용광로입니다. 거대한 불가사리들이 불꽃을 지킵니다.',
+      realmBuffLabel: '⚒️ 신기의 용광로: 입장 시 강화석 +12개 즉시 하사 & 용암 영수 출현' },
+    { id: 'sec_peach', name: '8. [비경] 동방 천계 무릉도원경', lvRange: 'Lv.60+ 비경', recCP: 280000, parentId: 'c_olympus', x: 1200, y: 8400,
+      loreStory: '천년에 한 번 열리는 불로초 복숭아나무 아래 청룡과 백그리핀, 천년 구미호가 노니는 동방의 선경입니다. SS~SSS급 고잠재력 영수들이 출몰합니다.',
+      realmBuffLabel: '🍑 선계의 영기: 입장 시 SS~SSS급 변이 신수 무리 즉시 소환' }
+];
+
+const MONSTER_TYPES = [
+    { id: 'kr_haetae', myth: '한국 신화', spriteArch: 'kr_haetae', rarity: 'SR', role: '탱커', element: '성광', name: '벽옥 해태', tier: 1, continents: ['c_meadow'], color: '#0d9488', subColor: '#38bdf8', hp: 560, atk: 34, range: 52, speed: 145, atkSpeed: 0.9, radius: 16, evoA: '천상 신수 해치왕', evoB: '벽력 뿔사자 수호신', desc: '이마의 뿔로 사악함을 심판하는 동방의 정의 신수.' },
+    { id: 'kr_dokkaebi', myth: '한국 신화', spriteArch: 'kr_dokkaebi', rarity: 'R', role: '전사', element: '번개', name: '산군 도깨비', tier: 1, continents: ['c_meadow'], color: '#b91c1c', subColor: '#38bdf8', hp: 480, atk: 42, range: 58, speed: 140, atkSpeed: 0.95, radius: 16, evoA: '철퇴 파천 도깨비왕', evoB: '귀면 도깨비불 군주', desc: '푸른 도깨비불과 거대 방망이를 휘두르는 산의 정령.' },
+    { id: 'kr_gumiho', myth: '한국 신화', spriteArch: 'kr_gumiho', rarity: 'UR', role: '암살자', element: '불꽃', name: '천년 백모구미호', tier: 4, continents: ['c_frost'], color: '#f8fafc', subColor: '#ef4444', hp: 780, atk: 74, range: 215, speed: 185, atkSpeed: 0.78, radius: 17, evoA: '구미 화염여우신', evoB: '천년 환혹호선', desc: '아홉 갈래 여우불 꼬리로 적의 혼을 빼앗는 영물.' },
+    { id: 'kr_bulgasari', myth: '한국 신화', spriteArch: 'kr_bulgasari', rarity: 'UR', role: '탱커', element: '강철', name: '용광로 불가사리', tier: 3, continents: ['c_volcano'], color: '#57534e', subColor: '#f97316', hp: 1350, atk: 54, range: 64, speed: 120, atkSpeed: 1.0, radius: 20, evoA: '천강철 불멸거신', evoB: '폭염 용광로 야수', desc: '쇠와 불을 삼켜 거대해지는 전설의 철식 괴수.' },
+    { id: 'kr_dragon', myth: '한국 신화', spriteArch: 'kr_dragon', rarity: 'LR', role: '육각형', element: '창세', name: '여의주 청룡', tier: 6, continents: ['c_olympus'], color: '#0284c7', subColor: '#fde047', hp: 2100, atk: 120, range: 260, speed: 205, atkSpeed: 0.74, radius: 24, evoA: '창세 동방청룡제', evoB: '뇌운 승천 비룡신', desc: '여의주를 품고 비바람과 번개를 다스리는 동방의 사신수.' },
+
+    { id: 'jp_kappa', myth: '일본 신화', spriteArch: 'jp_kappa', rarity: 'N', role: '서포터', element: '물', name: '청류 갓파', tier: 1, continents: ['c_meadow', 'c_ocean'], color: '#16a34a', subColor: '#38bdf8', hp: 380, atk: 24, range: 155, speed: 138, atkSpeed: 0.95, radius: 14, evoA: '수령 하백 갓파왕', evoB: '격류 거북장군', desc: '머리 위 물접시의 힘으로 수류를 다루는 강변 요괴.' },
+    { id: 'jp_weasel', myth: '일본 신화', spriteArch: 'jp_weasel', rarity: 'R', role: '암살자', element: '바람', name: '질풍 카마이타치', tier: 2, continents: ['c_ocean', 'c_frost'], color: '#eab308', subColor: '#e2e8f0', hp: 440, atk: 48, range: 54, speed: 195, atkSpeed: 0.72, radius: 15, evoA: '진공 삼연참 족제비', evoB: '폭풍 칼날 요수', desc: '회오리바람을 타고 낫 앞발로 베고 지나가는 질풍 요괴.' },
+    { id: 'jp_tengu', myth: '일본 신화', spriteArch: 'jp_tengu', rarity: 'SR', role: '딜러', element: '바람', name: '칠흑 카라스텐구', tier: 3, continents: ['c_volcano', 'c_frost'], color: '#334155', subColor: '#ef4444', hp: 690, atk: 62, range: 190, speed: 182, atkSpeed: 0.80, radius: 17, evoA: '대텐구왕 쿠라마', evoB: '흑익 검성 천구', desc: '거대한 까마귀 날개로 창공을 가르는 영산의 무사 요괴.' },
+    { id: 'jp_oni', myth: '일본 신화', spriteArch: 'jp_oni', rarity: 'SR', role: '전사', element: '불꽃', name: '홍련 나찰오니', tier: 3, continents: ['c_volcano'], color: '#dc2626', subColor: '#facc15', hp: 920, atk: 68, range: 64, speed: 135, atkSpeed: 0.92, radius: 18, evoA: '지옥 아수라 오니왕', evoB: '금강 쇠몽둥이 귀신', desc: '강철 쇠몽둥이 카나보를 휘두르는 괴력의 악귀 전사.' },
+    { id: 'jp_orochi', myth: '일본 신화', spriteArch: 'gr_hydra', rarity: 'LR', role: '딜러', element: '어둠', name: '야마타노오로치', tier: 5, continents: ['c_abyss'], color: '#7e22ce', subColor: '#f43f5e', hp: 1850, atk: 108, range: 240, speed: 145, atkSpeed: 0.82, radius: 23, evoA: '팔두 황천대사신', evoB: '쿠사나기 재앙룡', desc: '여덟 갈래 머리로 독안개와 암흑 브레스를 뿜는 대사신.' },
+
+    { id: 'gr_griffin', myth: '그리스 신화', spriteArch: 'gr_griffin', rarity: 'SR', role: '딜러', element: '성광', name: '천공 백그리핀', tier: 2, continents: ['c_ocean', 'c_frost'], color: '#f8fafc', subColor: '#38bdf8', hp: 680, atk: 54, range: 185, speed: 180, atkSpeed: 0.82, radius: 17, evoA: '황금 태양그리핀', evoB: '폭풍 독수리사자왕', desc: '사자의 용맹과 독수리의 날개를 겸비한 천상의 환수.' },
+    { id: 'gr_hydra', myth: '그리스 신화', spriteArch: 'gr_hydra', rarity: 'SR', role: '딜러', element: '물', name: '레르네 히드라', tier: 2, continents: ['c_ocean'], color: '#0369a1', subColor: '#7dd3fc', hp: 860, atk: 52, range: 200, speed: 122, atkSpeed: 0.92, radius: 18, evoA: '불사 구두해룡왕', evoB: '맹독 심해 히드라', desc: '머리가 잘려도 다시 돋아나는 불사 재생의 수룡.' },
+    { id: 'gr_minotaur', myth: '그리스 신화', spriteArch: 'gr_minotaur', rarity: 'UR', role: '탱커', element: '대지', name: '크레타 미노타우로스', tier: 5, continents: ['c_abyss'], color: '#78350f', subColor: '#f59e0b', hp: 1480, atk: 78, range: 68, speed: 135, atkSpeed: 0.94, radius: 21, evoA: '미궁 패왕 아스테리온', evoB: '광전사 황소거신', desc: '거대한 뿔과 양날 도끼로 전열을 분쇄하는 미궁의 괴수.' },
+    { id: 'gr_cerberus', myth: '그리스 신화', spriteArch: 'gr_cerberus', rarity: 'UR', role: '암살자', element: '어둠', name: '명계 케르베로스', tier: 5, continents: ['c_abyss'], color: '#312e81', subColor: '#ef4444', hp: 1150, atk: 92, range: 62, speed: 188, atkSpeed: 0.74, radius: 20, evoA: '하데스 삼두지옥견', evoB: '흑염 영혼포식자', desc: '세 개의 머리로 지옥문을 지키는 명계의 수문장.' },
+    { id: 'gr_pegasus', myth: '그리스 신화', spriteArch: 'gr_griffin', rarity: 'LR', role: '서포터', element: '창세', name: '성광 페가수스 로드', tier: 6, continents: ['c_olympus'], color: '#fef08a', subColor: '#38bdf8', hp: 1750, atk: 102, range: 245, speed: 210, atkSpeed: 0.75, radius: 22, evoA: '제우스 뇌전천마', evoB: '아폴론 태양익마', desc: '올림푸스의 번개를 싣고 달리는 신성한 천마.' }
+];
+
+const PREFIX_VARIANTS = [
+    { prefix: '광포한', grade: 'S', atkMult: 1.24, hpMult: 0.95, spdMult: 1.08, crit: 12, pen: 10 },
+    { prefix: '철벽의', grade: 'S', atkMult: 0.96, hpMult: 1.32, spdMult: 0.95, crit: 4, pen: 5 },
+    { prefix: '신속한', grade: 'S', atkMult: 1.08, hpMult: 1.02, spdMult: 1.28, crit: 15, pen: 8 },
+    { prefix: '흡혈의', grade: 'SS', atkMult: 1.18, hpMult: 1.15, spdMult: 1.10, crit: 14, pen: 12 },
+    { prefix: '천년의', grade: 'SS', atkMult: 1.25, hpMult: 1.25, spdMult: 1.12, crit: 18, pen: 15 },
+    { prefix: '재앙의', grade: 'SSS', atkMult: 1.42, hpMult: 1.38, spdMult: 1.20, crit: 25, pen: 22 }
+];
+
+const MYTHIC_RELICS = [
+    { id: 'rel_chiwoo', name: '🥁 치우천왕의 전장의 북', desc: '출격 군단 공격력 +25% & 공격속도 +20%', atkBonus: 0.25, hpBonus: 0, speedBonus: 0.05 },
+    { id: 'rel_hat', name: '🎩 산군 도깨비 감투', desc: '이동속도 +20% & 대시 재사용 대기시간 35% 감소', atkBonus: 0.08, hpBonus: 0, speedBonus: 0.20 },
+    { id: 'rel_mirror', name: '🪞 야타의 신성 거울', desc: '최대 체력 +30% & 받는 피해 15% 경감', atkBonus: 0, hpBonus: 0.30, speedBonus: 0 },
+    { id: 'rel_aegis', name: '🛡️ 아테나의 아이기스 조각', desc: '군주 및 수호 골렘 방어력·체력 +25%', atkBonus: 0.10, hpBonus: 0.25, speedBonus: 0 },
+    { id: 'rel_bead', name: '🔮 청룡의 여의주', desc: '신수 빙의 변신 지속시간 +5초 & 빙의 게이지 충전 2배', atkBonus: 0.18, hpBonus: 0.15, speedBonus: 0.10 },
+    { id: 'rel_bolt', name: '⚡ 제우스의 케라우노스 파편', desc: '모든 공격 피해 +32% & 치명타 폭발', atkBonus: 0.32, hpBonus: 0, speedBonus: 0.05 }
+];
+
+const OLYMPUS_GODS = [
+    { id: 'god_ares', roleType: 'god_ares', name: '⚔️ 전쟁의 신 아레스 (가디언)', mainCol: '#991b1b', capeCol: '#f43f5e', hairCol: '#1e293b', recCP: 350000, mult: 120, rewardMana: 18000, rewardStones: 45, desc: '붉은 대검을 휘두르는 올림푸스의 인간형 투신 가디언.' },
+    { id: 'god_athena', roleType: 'god_athena', name: '🛡️ 지혜의 여신 아테나 (가디언)', mainCol: '#eab308', capeCol: '#2563eb', hairCol: '#fef08a', recCP: 900000, mult: 240, rewardMana: 35000, rewardStones: 90, desc: '아이기스 방패와 창을 든 인간형 전략 여신 가디언.' },
+    { id: 'god_poseidon', roleType: 'god_poseidon', name: '🔱 대양의 해신 포세이돈 (가디언)', mainCol: '#0284c7', capeCol: '#0d9488', hairCol: '#e2e8f0', recCP: 2000000, mult: 480, rewardMana: 70000, rewardStones: 160, desc: '황금 삼지창으로 해일을 부르는 인간형 해신 가디언.' },
+    { id: 'god_hades', roleType: 'god_hades', name: '💀 명계의 왕 하데스 (가디언)', mainCol: '#312e81', capeCol: '#7e22ce', hairCol: '#0f172a', recCP: 3000000, mult: 720, rewardMana: 110000, rewardStones: 250, desc: '명계 쌍지창과 영혼 망토를 두른 인간형 암흑신 가디언.' },
+    { id: 'god_zeus', roleType: 'god_zeus', name: '⚡ 올림푸스 최고신 제우스 (최종 가디언)', mainCol: '#f8fafc', capeCol: '#f59e0b', hairCol: '#ffffff', recCP: 4500000, mult: 1050, rewardMana: 200000, rewardStones: 500, desc: '백발 수염과 번개 창 케라우노스를 든 신계의 절대자!' }
+];
+
+const GARRISON_ROLES = [
+    { id: 'guard', name: '🛡️ 성문 수호대' },
+    { id: 'mine', name: '⛏️ 수로·영혼광산 (+💎)' },
+    { id: 'smith', name: '⚒️ 불가사리 대장간 (+강화석)' },
+    { id: 'altar', name: '🏛️ 수호신 제단 (+공격력)' },
+    { id: 'spy', name: '🕵️ 첩보·외교관 (+조공)' }
+];
+
+const BASE_TIERS = [
+    { level: 1, realmTitle: '🏡 영지', radius: 38, maxHp: 2400, income: 22, towerAtk: 42, towerRange: 220, upgradeCost: 450 },
+    { level: 2, realmTitle: '🏘️ 공국', radius: 44, maxHp: 4500, income: 42, towerAtk: 78, towerRange: 235, upgradeCost: 1100 },
+    { level: 3, realmTitle: '👑 왕국', radius: 50, maxHp: 8500, income: 78, towerAtk: 135, towerRange: 250, upgradeCost: 2600 },
+    { level: 4, realmTitle: '👑 대왕국', radius: 56, maxHp: 15000, income: 140, towerAtk: 225, towerRange: 265, upgradeCost: 5800 },
+    { level: 5, realmTitle: '🦅 제국', radius: 62, maxHp: 26000, income: 250, towerAtk: 370, towerRange: 280, upgradeCost: 12500 },
+    { level: 6, realmTitle: '🦅 대제국', radius: 68, maxHp: 45000, income: 430, towerAtk: 590, towerRange: 300, upgradeCost: 26000 },
+    { level: 7, realmTitle: '🌌 신성 패권국', radius: 74, maxHp: 80000, income: 780, towerAtk: 980, towerRange: 320, upgradeCost: null }
+];
+
+const FACTION_PRESETS = [{
+    id: 'player', title: '🏡 영지', name: '태초의 영지', isPlayer: true, continentId: 'c_meadow',
+    color: '#3b82f6', capeColor: '#1d4ed8', lightColor: '#93c5fd', startX: 1100, startY: 1100, startTier: 1, heroLv: 1, pets: []
+}];
+(function build26Kingdoms() {
+    const names = [
+        '고구려 치우국', '신라 화랑국', '백제 해태국', '탐라 탐험국',
+        '아틀란티스 해안국', '세이렌 산호국', '포세이돈 삼지창국', '크라켄 심해국',
+        '마그마 용암국', '불칸 대장간국', '이그니스 업화국', '피닉스 불사조국',
+        '백두 구미호국', '이즈모 천구국', '발드르 설원국', '펜리르 은랑국',
+        '하데스 명부국', '야마타 오로치국', '미노스 미궁국', '타르타로스 마왕국',
+        '청운 천룡국', '백야 성기사국', '아폴론 태양국', '오딘 아스가르드', '★ 황제 아서 신국'
+    ];
+    const palette = ['#10b981', '#0ea5e9', '#e11d48', '#a855f7', '#f97316', '#ec4899', '#eab308', '#06b6d4'];
+    const placed = [{ x: 1100, y: 1100, isPlayer: true }];
+    names.forEach((kName, idx) => {
+        const contIdx = Math.min(5, Math.floor(idx / 4.2));
+        const cont = CONTINENTS[contIdx];
+        const tier = Math.min(6, 1 + contIdx);
+        let bx = cont.x + 1400, by = cont.y + 1400;
+        for (let a = 0; a < 90; a++) {
+            const rx = Math.round(cont.x + 650 + Math.random() * (cont.w - 1300));
+            const ry = Math.round(cont.y + 650 + Math.random() * (cont.h - 1300));
+            if (placed.every(p => Math.hypot(p.x - rx, p.y - ry) >= (p.isPlayer ? 1050 : 880))) { bx = rx; by = ry; break; }
+        }
+        placed.push({ x: bx, y: by, isPlayer: false });
+        const petTpl = MONSTER_TYPES[idx % MONSTER_TYPES.length];
+        FACTION_PRESETS.push({
+            id: `npc_k_${idx + 1}`, title: BASE_TIERS[tier - 1].realmTitle, name: kName, isPlayer: false, continentId: cont.id,
+            color: palette[idx % palette.length], capeColor: palette[idx % palette.length], lightColor: '#fef08a',
+            startX: bx, startY: by, startTier: tier, heroLv: 3 + contIdx * 15 + (idx % 4) * 3,
+            pets: [petTpl.id], statMult: cont.statMult,
+            royalChild: `왕녀 ${kName.split(' ')[0]}`, spouseBuffDesc: '왕실 권능 (수입 +25% · 공격력 +15%)'
+        });
+    });
+})();
+
+const HERO_CLASSES = {
+    blade: { name: '패왕 검사', hp: 1180, atk: 88, range: 102, speed: 225, color: '#3b82f6', initTalent: 'way_hegemony' },
+    tamer: { name: '신수 조련사', hp: 1000, atk: 76, range: 200, speed: 232, color: '#10b981', initTalent: 'way_oracle' },
+    mage:  { name: '제왕 군주', hp: 1050, atk: 82, range: 185, speed: 220, color: '#a855f7', initTalent: 'way_kingship' }
+};
+
+const SoundFX = {
+    enabled: true, ctx: null,
+    init() { if (!this.ctx) { const A = window.AudioContext || window.webkitAudioContext; if (A) this.ctx = new A(); } if (this.ctx && this.ctx.state === 'suspended') this.ctx.resume(); },
+    playTone(f, t, d, v = 0.09, sf = null) {
+        if (!this.enabled) return; this.init(); if (!this.ctx) return;
+        const n = this.ctx.currentTime, o = this.ctx.createOscillator(), g = this.ctx.createGain();
+        o.type = t; o.frequency.setValueAtTime(f, n); if (sf) o.frequency.exponentialRampToValueAtTime(sf, n + d);
+        g.gain.setValueAtTime(v, n); g.gain.exponentialRampToValueAtTime(0.001, n + d);
+        o.connect(g); g.connect(this.ctx.destination); o.start(n); o.stop(n + d);
+    },
+    slash() { this.playTone(320, 'sawtooth', 0.11, 0.08, 110); },
+    heavySkill() { this.playTone(170, 'square', 0.25, 0.12, 52); },
+    dash() { this.playTone(420, 'sine', 0.14, 0.08, 720); },
+    captureThrow() { this.playTone(540, 'triangle', 0.2, 0.10, 880); },
+    captureSuccess() { this.playTone(523, 'sine', 0.13, 0.12); setTimeout(() => this.playTone(659, 'sine', 0.13, 0.12), 85); setTimeout(() => this.playTone(784, 'triangle', 0.25, 0.14), 170); },
+    conquer() { this.playTone(261, 'sawtooth', 0.18, 0.12); setTimeout(() => this.playTone(392, 'sawtooth', 0.35, 0.14), 180); },
+    bossRoar() { this.playTone(105, 'sawtooth', 0.45, 0.15, 42); }
+};
+
+const canvas = document.getElementById('gameCanvas'), ctx = canvas.getContext('2d');
+const miniCanvas = document.getElementById('minimapCanvas'), miniCtx = miniCanvas.getContext('2d');
+let selectedHeroClassKey = 'blade', currentCodexTab = 'roster', currentRankTab = 'ranking', isQuickMenuCollapsed = true, isFullHudCollapsed = false;
+const SAVE_STORAGE_KEY = 'mythic_domain_athena_odyssey_v24';
+
+let gameState = {
+    started: false, elapsedTime: 0,
+    timeCycle: { clock: 36, phase: 'day', label: '☀️ 낮', isBloodMoon: false, lastPhase: 'day' },
+    activeEvent: null, eventTimer: 0, eventCooldown: 20, eventPickups: [], eventVfxParticles: [], screenFlashAlpha: 0, screenFlashColor: '#ffffff',
+    factions: [], decorations: [], spies: [], spyCamFactionId: null,
+    garrisonMonsters: [], unlockedSpecies: ['golem', 'kr_haetae', 'jp_kappa'], activeMythicRaid: null,
+    compassTarget: null, soulStones: 18, dungeonFloor: 1,
+    talents: { points: 1, way_kingship: 0, way_hegemony: 0, way_oracle: 0 },
+    gear: { weaponLv: 0, armorLv: 0 },
+    ownedRelics: ['rel_chiwoo'], equippedRelics: ['rel_chiwoo'],
+    avatarForm: { active: false, timer: 0, gauge: 50, spriteArch: 'kr_haetae', color: '#0d9488', subColor: '#38bdf8', name: '벽옥 해태' },
+    olympus: { defeatedGods: [] },
+    royal: { spouseName: null, spouseBuffDesc: '' },
+    units: [], wildMonsters: [], projectiles: [], slashEffects: [], particles: [], floatingTexts: [],
+    squadStance: 'follow', allies: [], wars: [],
+    cooldowns: { primary: 0, whirlwind: 0, dash: 0, capture: 0 },
+    nextEntityId: 1, autoAimTarget: null, spawnCheckAcc: 0, portalCooldown: 0, smithTickAcc: 0
+};
+
+let camera = { x: 1100, y: 1100, zoom: 0.92, shake: 0 };
+let input = { keys: {}, joyX: 0, joyY: 0, joyTouchId: null };
+
+function resizeCanvas() { canvas.width = window.innerWidth; canvas.height = window.innerHeight; }
+window.addEventListener('resize', resizeCanvas); resizeCanvas();
+function adjustZoom(delta) { camera.zoom = clamp(camera.zoom + delta, 0.45, 1.45); }
+
+// ============================================================================
+// 3. ATHENA ADVISOR, 8 PORTAL REALMS WITH LORE & CLEAR-VIEW UI
+// ============================================================================
+function renderAthenaPortrait() {
+    const pc = document.getElementById('athenaPortraitCanvas');
+    if (!pc) return;
+    const pg = pc.getContext('2d');
+    pg.clearRect(0, 0, pc.width, pc.height);
+    const spr = getCelHumanSprite('god_athena', '#eab308', '#2563eb', '#fef08a', 'down', 0);
+    pg.drawImage(spr, -4, -4, 64, 72);
+}
+
+function openAthenaAdvisor() {
+    renderAthenaPortrait();
+    const p = getFaction('player'), h = getPlayerHero();
+    const cp = calculateFactionCP(p), curCont = h ? getContinentAt(h.x, h.y) : CONTINENTS[0];
+    const activeSq = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false);
+    const advEl = document.getElementById('athenaDynamicAdvice');
+    if (advEl) {
+        if (activeSq.length < 2) {
+            advEl.innerHTML = `군주여, 현재 출격 동료가 <b>${activeSq.length}기</b>뿐입니다! 지금 계신 <b>[${curCont.name}]</b>의 야생 영수를 공격해 체력을 낮춘 뒤 <b>[🔮 포획]</b>으로 파티를 4마리까지 채우세요!`;
+        } else if (cp < 12000) {
+            advEl.innerHTML = `좋습니다! 이제 전투력 <b>${cp.toLocaleString()} CP</b>를 달성했군요. 영혼석(💎)으로 <b>[🏰 증축]</b>과 <b>[⚔️ 성장·각성]</b>에서 무기를 제련한 뒤 <b>[🌀 차원 포탈] → 2. 아틀란티스 해안</b>으로 진군하세요!`;
+        } else if (cp < 220000) {
+            advEl.innerHTML = `눈부신 성장입니다 (<b>${cp.toLocaleString()} CP</b>)! 각 대륙의 <b>👑 지역 장군</b>을 포획하고 <b>[비밀 비경: 헤파이스토스의 용광로]</b>에 들러 강화석을 대량 확보하세요!`;
+        } else {
+            advEl.innerHTML = `그대의 위엄이 올림푸스에 닿았습니다 (<b>${cp.toLocaleString()} CP</b>)! <b>6. 올림푸스 천공 신전</b>의 5주신 가디언과 25개 경쟁 왕국을 제패하고 최후의 신살군주가 되세요!`;
+        }
+    }
+    toggleModal('athenaTipsModal');
+}
+
+function showRealmLoreBanner(title, sub, story, buffText) {
+    const b = document.getElementById('realmLoreBanner');
+    if (!b) return;
+    document.getElementById('loreBannerTitle').textContent = title;
+    document.getElementById('loreBannerSub').textContent = sub;
+    document.getElementById('loreBannerStory').textContent = story;
+    document.getElementById('loreBannerBuff').textContent = buffText;
+    b.classList.remove('hidden');
+}
+function closeRealmLoreBanner() {
+    const b = document.getElementById('realmLoreBanner');
+    if (b) b.classList.add('hidden');
+}
+
+function teleportToSecretSanctum(secId) {
+    const sec = SECRET_SANCTUMS.find(s => s.id === secId), h = getPlayerHero(), p = getFaction('player');
+    if (!sec || !h) return;
+    exitSpyCamera(true);
+    h.x = sec.x; h.y = sec.y;
+    gameState.units.forEach((u, i) => { if (u.factionId === 'player' && !u.isHero && u.deployed !== false) { u.x = h.x + (i - 1) * 45; u.y = h.y + 35; u.targetEntity = null; } });
+    camera.x = h.x; camera.y = h.y;
+    const modal = document.getElementById('portalRealmsModal'); if (modal) modal.classList.add('hidden');
+    SoundFX.conquer(); spawnRingEffect(h.x, h.y, '#facc15', 145, 0.65);
+
+    const parentCont = CONTINENTS.find(c => c.id === sec.parentId) || CONTINENTS[2];
+    if (sec.id === 'sec_forge') {
+        gameState.soulStones += 12;
+        for (let i = 0; i < 4; i++) {
+            const tpl = MONSTER_TYPES.find(m => m.id === 'kr_bulgasari');
+            const a = (i / 4) * 6.28;
+            spawnWildMonsterAt(h.x + Math.cos(a) * 260, h.y + Math.sin(a) * 260, parentCont, tpl, true);
+        }
+    } else if (sec.id === 'sec_peach') {
+        for (let i = 0; i < 4; i++) {
+            const a = (i / 4) * 6.28;
+            spawnWildMonsterAt(h.x + Math.cos(a) * 260, h.y + Math.sin(a) * 260, parentCont, null, true);
+        }
+    }
+    showRealmLoreBanner(sec.name, `✨ 비밀 신화 비경 차원 도약 (${sec.lvRange})`, sec.loreStory, sec.realmBuffLabel);
+    updateHUD();
+}
+
+function toggleHudCollapse() {
+    isFullHudCollapsed = !isFullHudCollapsed;
+    const topHud = document.getElementById('mainTopHud');
+    const bottomDock = document.getElementById('bottomDockWrapper');
+    const btn = document.getElementById('btnToggleClearView');
+    if (topHud) topHud.classList.toggle('hidden', isFullHudCollapsed);
+    if (bottomDock) bottomDock.classList.toggle('hidden', isFullHudCollapsed);
+    if (btn) btn.innerHTML = isFullHudCollapsed ? '🖼️ HUD 복구' : '👁️ 시야확보';
+    showToast(isFullHudCollapsed ? '👁️' : '🖼️', isFullHudCollapsed ? '시야확보 모드: 전투 화면이 넓게 개방되었습니다!' : '전체 HUD 인터페이스가 복구되었습니다.');
+}
+
+function updateDayNightCycle(dt) {
+    gameState.timeCycle.clock = (gameState.timeCycle.clock + dt) % 140;
+    const c = gameState.timeCycle.clock;
+    let phase = 'day', label = '☀️ 낮';
+    if (c < 24) { phase = 'dawn'; label = '🌅 새벽'; }
+    else if (c < 76) { phase = 'day'; label = '☀️ 낮'; }
+    else if (c < 96) { phase = 'dusk'; label = '🌇 황혼'; }
+    else {
+        phase = 'night';
+        label = gameState.timeCycle.isBloodMoon ? '🩸 붉은 달' : '🌙 심야';
+    }
+
+    if (phase !== gameState.timeCycle.lastPhase) {
+        gameState.timeCycle.lastPhase = phase;
+        gameState.timeCycle.phase = phase;
+        if (phase === 'night') {
+            gameState.timeCycle.isBloodMoon = Math.random() < 0.35;
+            label = gameState.timeCycle.isBloodMoon ? '🩸 붉은 달' : '🌙 심야';
+            triggerDynamicEventById(gameState.timeCycle.isBloodMoon ? 'blood_moon_parade' : 'night_yokai_parade');
+        } else if (phase === 'dawn') {
+            gameState.timeCycle.isBloodMoon = false;
+            triggerDynamicEventById('meteor_shower');
+        } else if (phase === 'day') {
+            showToast('☀️', '태양이 떠올랐습니다! 영지 세수 +25% & 신수 회복 활성화!');
+        }
+    }
+    gameState.timeCycle.label = label;
+    const pill = document.getElementById('miniTimePill');
+    if (pill) pill.textContent = label;
+}
+
+function triggerRandomWorldEvent() {
+    const pool = ['meteor_shower', 'night_yokai_parade', 'zeus_lightning', 'dimensional_rift', 'golden_windfall', 'rival_king_encounter', 'mythic_frenzy', 'oracle_trial'];
+    triggerDynamicEventById(pool[Math.floor(Math.random() * pool.length)]);
+}
+
+function triggerDynamicEventById(evId) {
+    const hero = getPlayerHero(); if (!hero) return;
+    const cont = getContinentAt(hero.x, hero.y);
+    gameState.eventCooldown = 28; gameState.eventTimer = 26; gameState.eventVfxParticles = [];
+
+    if (evId === 'meteor_shower') {
+        gameState.activeEvent = { id: evId, name: '🌠 별빛 유성우 낙하', desc: '하늘에서 유성우가 쏟아집니다! 주변 별빛 운석을 획득하세요!' };
+        gameState.screenFlashColor = '#38bdf8'; gameState.screenFlashAlpha = 0.55; camera.shake = 10; SoundFX.captureSuccess();
+        for (let i = 0; i < 18; i++) gameState.eventVfxParticles.push({ kind: 'meteor', x: hero.x + (Math.random() - 0.5) * 1400, y: hero.y - 500 - Math.random() * 500, vx: -280, vy: 420, size: 4 + Math.random() * 4 });
+        for (let p = 0; p < 6; p++) { const a = Math.random() * 6.28, d = 140 + Math.random() * 340; gameState.eventPickups.push({ id: gameState.nextEntityId++, kind: 'meteor', icon: '🌠', label: '별빛 운석 (+180💎·⚒️4)', x: hero.x + Math.cos(a) * d, y: hero.y + Math.sin(a) * d, mana: 180, stones: 4, life: 35 }); }
+        showToast('🌠', '[돌발 이벤트] 유성우 낙하! 주변에 떨어진 별빛 운석을 획득하세요!');
+    } else if (evId === 'night_yokai_parade' || evId === 'blood_moon_parade') {
+        const isBlood = evId === 'blood_moon_parade';
+        gameState.activeEvent = { id: evId, name: isBlood ? '🩸 붉은 달의 백귀야행' : '🦊 심야의 여우불 백귀야행', desc: '푸른 여우불과 함께 희귀 요괴 군단이 출몰했습니다! 포획률 +25%!' };
+        gameState.screenFlashColor = isBlood ? '#ef4444' : '#38bdf8'; gameState.screenFlashAlpha = 0.65; camera.shake = 12; SoundFX.bossRoar();
+        for (let i = 0; i < 24; i++) gameState.eventVfxParticles.push({ kind: 'foxfire', x: hero.x + (Math.random() - 0.5) * 1100, y: hero.y + (Math.random() - 0.5) * 800, phase: Math.random() * 6.28, color: isBlood ? '#f43f5e' : '#38bdf8' });
+        const yokaiIds = ['kr_gumiho', 'kr_dokkaebi', 'jp_tengu', 'jp_oni'];
+        for (let k = 0; k < 4; k++) { const tpl = MONSTER_TYPES.find(m => m.id === yokaiIds[k % yokaiIds.length]); const a = (k / 4) * 6.28; spawnWildMonsterAt(hero.x + Math.cos(a) * 280, hero.y + Math.sin(a) * 280, cont, tpl, true); }
+        showToast('🦊', isBlood ? '🩸 붉은 달이 떴습니다! 최상급 요괴 백귀야행 출현!' : '🌙 심야의 여우불 백귀야행! 희귀 요괴 무리가 나타났습니다!');
+    } else if (evId === 'zeus_lightning') {
+        gameState.activeEvent = { id: evId, name: '⚡ 제우스의 천벌 뇌전', desc: '하늘에서 천둥번개가 내리꽂힙니다! 신수 빙의 100% 충전 & 뇌전 결정 출현!' };
+        gameState.screenFlashColor = '#fef08a'; gameState.screenFlashAlpha = 0.85; camera.shake = 16; SoundFX.heavySkill();
+        gameState.avatarForm.gauge = 100;
+        for (let b = 0; b < 5; b++) { const a = (b / 5) * 6.28, d = 160 + Math.random() * 240; const bx = hero.x + Math.cos(a) * d, by = hero.y + Math.sin(a) * d; spawnRingEffect(bx, by, '#facc15', 120, 0.5); gameState.eventPickups.push({ id: gameState.nextEntityId++, kind: 'bolt', icon: '⚡', label: '뇌전 결정 (+220💎·EXP)', x: bx, y: by, mana: 220, stones: 3, life: 35 }); }
+        showToast('⚡', '[돌발 이벤트] 제우스의 천벌! [🔥 빙의] 궁극기가 즉시 100% 충전되었습니다!');
+    } else if (evId === 'dimensional_rift') {
+        gameState.activeEvent = { id: evId, name: '🌀 시공의 차원 균열', desc: '차원 균열에서 타 대륙의 지역 장군급 보스가 난입했습니다!' };
+        gameState.screenFlashColor = '#a855f7'; gameState.screenFlashAlpha = 0.65; camera.shake = 14; SoundFX.bossRoar();
+        const rx = hero.x + 260, ry = hero.y - 120; spawnRingEffect(rx, ry, '#a855f7', 160, 0.8);
+        const riftCont = CONTINENTS[Math.min(5, cont.tierNum)];
+        const baseHp = Math.round(4200 * cont.statMult), baseAtk = Math.round(95 * Math.pow(cont.statMult, 0.72));
+        gameState.wildMonsters.push({
+            id: gameState.nextEntityId++, isWild: true, isFieldBoss: true, isGeneral: true, continentId: cont.id,
+            typeId: riftCont.genId, myth: riftCont.genMyth, spriteArch: riftCont.genArch, name: `🌀[균열난입] ${riftCont.genName}`,
+            rarity: 'GENERAL', role: '대장군', element: '차원', tier: cont.tierNum, color: '#c084fc', subColor: '#fde047',
+            potGrade: 'SSS', crit: 28, pen: 25, x: rx, y: ry, homeX: rx, homeY: ry, facingAngle: Math.PI, walkPhase: 0,
+            hp: baseHp, maxHp: baseHp, atk: baseAtk, range: 90, speed: 125, atkSpeed: 0.92, atkCooldown: 0, radius: 42, wanderTimer: 2
+        });
+        gameState.compassTarget = { x: rx, y: ry, label: '🌀 차원 균열 장군' };
+        showToast('🌀', '[돌발 이벤트] 차원의 균열 개방! 난입한 장군을 포획해 역전의 발판을 만드세요!');
+    } else if (evId === 'golden_windfall') {
+        gameState.activeEvent = { id: evId, name: '💰 대륙 황금의 바람', desc: '황금 꽃잎과 보물 상자가 영지 주변에 쏟아집니다!' };
+        gameState.screenFlashColor = '#facc15'; gameState.screenFlashAlpha = 0.5; SoundFX.captureSuccess();
+        for (let i = 0; i < 26; i++) gameState.eventVfxParticles.push({ kind: 'gold', x: hero.x + (Math.random() - 0.5) * 1100, y: hero.y - 350 - Math.random() * 350, vx: (Math.random() - 0.5) * 80, vy: 140 + Math.random() * 90 });
+        for (let c = 0; c < 5; c++) { const a = (c / 5) * 6.28, d = 130 + Math.random() * 240; gameState.eventPickups.push({ id: gameState.nextEntityId++, kind: 'chest', icon: '🎁', label: '황금 보물상자 (+300💎·⚒️5)', x: hero.x + Math.cos(a) * d, y: hero.y + Math.sin(a) * d, mana: 300, stones: 5, life: 35 }); }
+        showToast('💰', '[돌발 이벤트] 황금의 바람! 주변 보물상자를 밟아 대량의 재화를 획득하세요!');
+    } else if (evId === 'rival_king_encounter') {
+        const rivals = gameState.factions.filter(f => !f.isPlayer);
+        const rv = rivals[Math.floor(Math.random() * rivals.length)];
+        gameState.activeEvent = { id: evId, name: `⚔️ 라이벌 [${rv.name}] 사절단 조우`, desc: '경쟁 왕국의 왕실 특사가 영지 근처에 나타났습니다!' };
+        showDynamicChoiceBanner(
+            `👑 라이벌 [${rv.name}] 왕실 조우!`,
+            `상대 군주가 당신의 기세를 보고 제안을 건넵니다. 어떻게 대응하시겠습니까?`,
+            [
+                { label: '🤝 우호 조약 체결 (+250💎 & 동맹)', fn: () => { if (!gameState.allies.includes(rv.id)) gameState.allies.push(rv.id); addPlayerMana(250); showToast('🤝', `[${rv.name}]과 동맹 체결 + 250💎 획득!`); } },
+                { label: '⚔️ 무력 징수 (+450💎 & 강화석 +8 · 개전)', fn: () => { if (!gameState.wars.includes(rv.id)) gameState.wars.push(rv.id); addPlayerMana(450); gameState.soulStones += 8; showToast('⚔️', `[${rv.name}] 상단을 약탈해 450💎 & 강화석 +8 강탈!`); } }
+            ]
+        );
+    } else if (evId === 'mythic_frenzy') {
+        gameState.activeEvent = { id: evId, name: '🔥 신수 대폭주 타임', desc: '주변 야생 몬스터가 SS~SSS급 변이 개체로 각성합니다!' };
+        gameState.screenFlashColor = '#f97316'; gameState.screenFlashAlpha = 0.6; camera.shake = 10; SoundFX.heavySkill();
+        for (let m = 0; m < 4; m++) { const a = (m / 4) * 6.28; spawnWildMonsterAt(hero.x + Math.cos(a) * 260, hero.y + Math.sin(a) * 260, cont, null, true); }
+        showToast('🔥', '[돌발 이벤트] 신수 대폭주! SS~SSS급 고잠재력 변이 몬스터가 대거 출현했습니다!');
+    } else {
+        gameState.activeEvent = { id: evId, name: '⛩️ 고대 신탁의 시련', desc: '신탁의 빛기둥이 내려왔습니다! 유물 부적을 획득할 기회입니다!' };
+        gameState.screenFlashColor = '#fde047'; gameState.screenFlashAlpha = 0.6; SoundFX.captureSuccess();
+        showDynamicChoiceBanner(
+            '⛩️ 올림푸스 & 동방 신탁의 계시',
+            '고대 신단이 당신의 자질을 시험하며 은총을 내립니다.',
+            [
+                { label: '🧿 미보유 신화 부적 유물 1종 즉시 획득!', fn: () => {
+                    const unowned = MYTHIC_RELICS.filter(r => !gameState.ownedRelics.includes(r.id));
+                    const pick = unowned.length ? unowned[0] : MYTHIC_RELICS[0];
+                    if (!gameState.ownedRelics.includes(pick.id)) gameState.ownedRelics.push(pick.id); else gameState.soulStones += 20;
+                    showToast('🧿', `신탁 보상: [${pick.name}] 획득!`);
+                }},
+                { label: '👑 왕의 특성 포인트 +1 & 강화석 +10개', fn: () => { gameState.talents.points++; gameState.soulStones += 10; showToast('👑', '특성 포인트 +1 & 강화석 +10개 획득!'); } }
+            ]
+        );
+    }
+    const ticker = document.getElementById('hudLiveTicker');
+    if (ticker && gameState.activeEvent) ticker.textContent = `${gameState.activeEvent.name} · ${gameState.activeEvent.desc}`;
+}
+
+function showDynamicChoiceBanner(title, desc, choices) {
+    const b = document.getElementById('dynamicChoiceBanner'); if (!b) return;
+    document.getElementById('dynChoiceTitle').textContent = title;
+    document.getElementById('dynChoiceDesc').textContent = desc;
+    const box = document.getElementById('dynChoiceBtns'); box.innerHTML = '';
+    choices.forEach(ch => {
+        const btn = document.createElement('button');
+        btn.className = 'px-2.5 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-[10.5px]';
+        btn.textContent = ch.label;
+        btn.onclick = () => { closeDynamicChoiceBanner(); ch.fn(); updateHUD(); };
+        box.appendChild(btn);
+    });
+    b.classList.remove('hidden');
+}
+function closeDynamicChoiceBanner() { const b = document.getElementById('dynamicChoiceBanner'); if (b) b.classList.add('hidden'); }
+function trackUrgentEventTarget() {
+    if (gameState.eventPickups.length > 0) { const pk = gameState.eventPickups[0]; setCompassTarget(pk.x, pk.y, pk.label); }
+    else toggleModal('portalRealmsModal');
+}
+
+// ============================================================================
+// 4. CORE ACTIONS, PROGRESSION & AI RIVAL HEGEMONY
+// ============================================================================
+function selectHeroClass(clsKey) {
+    selectedHeroClassKey = clsKey;
+    ['blade', 'tamer', 'mage'].forEach(k => {
+        const el = document.getElementById(`cls-${k}`);
+        if (el) el.className = k === clsKey ? 'p-2 rounded-xl bg-blue-950/70 border-2 border-blue-400 text-left' : 'p-2 rounded-xl bg-slate-900/80 border border-slate-700 text-left';
+    });
+}
+function toggleModal(id) { const el = document.getElementById(id); if (el) { el.classList.toggle('hidden'); if (!el.classList.contains('hidden')) updateHUD(); } }
+function toggleQuickMenuBar(force = null) {
+    const bar = document.getElementById('quickMenuBar'), btn = document.getElementById('btnToggleMenuBar');
+    if (!bar || !btn) return;
+    isQuickMenuCollapsed = force !== null ? force : !isQuickMenuCollapsed;
+    bar.classList.toggle('hidden', isQuickMenuCollapsed);
+    btn.innerHTML = isQuickMenuCollapsed ? '<span>▲ 메뉴 열기 (8종)</span>' : '<span>▼ 메뉴 접기 (H)</span>';
+}
+function toggleMinimapBody() { const b = document.getElementById('minimapBody'), btn = document.getElementById('btnToggleMinimap'); if (b && btn) btn.textContent = b.classList.toggle('hidden') ? '▲' : '▼'; }
+function toggleDrawer(id) { ['royalDrawer', 'diplomacyDrawer'].forEach(d => { const el = document.getElementById(d); if (el) { if (d === id) el.classList.toggle('hidden'); else el.classList.add('hidden'); } }); updateHUD(); }
+function switchCodexTab(tab) {
+    currentCodexTab = tab;
+    ['roster', 'codex'].forEach(t => {
+        document.getElementById(`codexTabBtn-${t}`).className = t === tab ? 'py-2 rounded-xl bg-emerald-600 text-slate-950 font-black' : 'py-2 rounded-xl bg-slate-800 text-slate-300 font-bold';
+        document.getElementById(`codexPane-${t}`).classList.toggle('hidden', t !== tab);
+    });
+    updateHUD();
+}
+function switchRankTab(tab) {
+    currentRankTab = tab;
+    ['ranking', 'generals'].forEach(t => {
+        const btn = document.getElementById(`rankTabBtn-${t}`);
+        if (btn) btn.className = t === tab ? 'py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black' : 'py-1.5 rounded-xl bg-slate-800 text-slate-300 font-bold';
+        const pane = document.getElementById(`rankPane-${t}`);
+        if (pane) pane.classList.toggle('hidden', t !== tab);
+    });
+    updateHUD();
+}
+function handleTouchBtn(e, fn) { e.preventDefault(); e.stopPropagation(); fn(); }
+function getContinentAt(x, y) { return CONTINENTS.find(c => x >= c.x && x < c.x + c.w && y >= c.y && y < c.y + c.h) || CONTINENTS[0]; }
+
+function teleportHome() {
+    const p = getFaction('player'), h = getPlayerHero();
+    if (!p || !h) return;
+    exitSpyCamera(true);
+    h.x = p.base.x; h.y = p.base.y + 95;
+    gameState.units.forEach((u, i) => { if (u.factionId === 'player' && !u.isHero && u.deployed !== false) { u.x = h.x + (i - 1) * 45; u.y = h.y + 35; u.targetEntity = null; } });
+    camera.x = h.x; camera.y = h.y;
+    gameState.compassTarget = null;
+    SoundFX.dash(); spawnRingEffect(h.x, h.y, '#34d399', 110, 0.5);
+    showToast('🏠', '1. 에델 초원 [내 영지 본성]으로 귀환했습니다!');
+}
+
+function teleportToContinent(cid) {
+    const c = CONTINENTS.find(x => x.id === cid), h = getPlayerHero();
+    if (!c || !h) return;
+    exitSpyCamera(true);
+    h.x = c.x + c.w * 0.5; h.y = c.y + c.h * 0.55;
+    gameState.units.forEach((u, i) => { if (u.factionId === 'player' && !u.isHero && u.deployed !== false) { u.x = h.x + (i - 1) * 45; u.y = h.y + 35; u.targetEntity = null; } });
+    camera.x = h.x; camera.y = h.y;
+    const modal = document.getElementById('portalRealmsModal'); if (modal) modal.classList.add('hidden');
+    SoundFX.dash(); spawnRingEffect(h.x, h.y, '#38bdf8', 130, 0.55);
+    ensureHighDensityMonstersAroundHero(true);
+    showRealmLoreBanner(c.name, `🌀 차원 포탈 도약 완료 (${c.lvRange} · 권장 ${c.recCP.toLocaleString()} CP)`, c.loreStory, c.realmBuffLabel);
+    updateHUD();
+}
+
+function setCompassTarget(x, y, label) {
+    gameState.compassTarget = { x, y, label };
+    const modal = document.getElementById('worldRankModal'); if (modal) modal.classList.add('hidden');
+    showToast('🧭', `황금 나침반 추적 시작: [${label}] 방향을 따라가세요!`);
+}
+
+function investKingTalent(branch) {
+    if (gameState.talents.points <= 0) { showToast('⚠️', '사용 가능한 왕의 특성 포인트가 없습니다! (레벨업 시 획득)'); return; }
+    gameState.talents.points--; gameState.talents[branch]++;
+    const h = getPlayerHero();
+    if (h) {
+        if (branch === 'way_hegemony') h.atk = Math.round(h.atk * 1.12 + 15);
+        else if (branch === 'way_kingship') { h.maxHp = Math.round(h.maxHp * 1.12 + 150); h.hp = h.maxHp; }
+        else if (branch === 'way_oracle') gameState.units.forEach(u => { if (u.factionId === 'player' && !u.isHero) { u.atk = Math.round(u.atk * 1.12); u.maxHp = Math.round(u.maxHp * 1.12); u.hp = u.maxHp; } });
+    }
+    SoundFX.captureSuccess(); showToast('👑', '왕의 특성 포인트 투자 완료!'); updateHUD();
+}
+
+function toggleEquipRelic(rid) {
+    const idx = gameState.equippedRelics.indexOf(rid);
+    if (idx !== -1) gameState.equippedRelics.splice(idx, 1);
+    else { if (gameState.equippedRelics.length >= 3) { showToast('🧿', '신화 부적은 최대 3개까지 장착 가능합니다!'); return; } gameState.equippedRelics.push(rid); }
+    SoundFX.dash(); updateHUD();
+}
+
+function getActiveRelicBonuses() {
+    let atkBonus = 0, hpBonus = 0, speedBonus = 0;
+    gameState.equippedRelics.forEach(rid => {
+        const r = MYTHIC_RELICS.find(x => x.id === rid);
+        if (r) { atkBonus += r.atkBonus; hpBonus += r.hpBonus; speedBonus += r.speedBonus; }
+    });
+    return { atkBonus, hpBonus, speedBonus };
+}
+
+function getPartyMythSynergy() {
+    const activeSq = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false);
+    const counts = { '한국 신화': 0, '일본 신화': 0, '그리스 신화': 0 };
+    let hasGeneral = false;
+    activeSq.forEach(u => { if (u.myth && counts[u.myth] !== undefined) counts[u.myth]++; if (u.isGeneral) hasGeneral = true; });
+    if (hasGeneral) return { name: '👑 대륙 장군 지휘 오라', desc: '공격력 +30% · 최대 체력 +25%', atkMult: 1.30, hpMult: 1.25 };
+    if (counts['한국 신화'] >= 2) return { name: '🇰🇷 동방 신수 결속', desc: '방어 관통 +20% · 체력/공격 +18%', atkMult: 1.18, hpMult: 1.18 };
+    if (counts['일본 신화'] >= 2) return { name: '🇯🇵 백귀야행 질풍진', desc: '치명타/공격력 +22% · 이동속도 +15%', atkMult: 1.22, hpMult: 1.10 };
+    if (counts['그리스 신화'] >= 2) return { name: '🇬🇷 올림푸스 환수진', desc: '광역 피해 +20% · 보호막 체력 +24%', atkMult: 1.20, hpMult: 1.24 };
+    if (counts['한국 신화'] >= 1 && counts['일본 신화'] >= 1 && counts['그리스 신화'] >= 1) return { name: '🌌 삼계 신화 조화', desc: '전 능력치 +25% & 모든 속성 우위!', atkMult: 1.25, hpMult: 1.25 };
+    return { name: '없음 (동일 신화 2기 이상 배치 시 발동)', desc: '파티를 조합해 고유 시너지를 발동하세요!', atkMult: 1.0, hpMult: 1.0 };
+}
+
+function triggerAvatarTransform() {
+    const hero = getPlayerHero(); if (!hero) return;
+    if (gameState.avatarForm.active) { showToast('🔥', '이미 신수 빙의 변신 상태입니다!'); return; }
+    if (gameState.avatarForm.gauge < 100) { showToast('🔥', `신수 빙의 게이지가 부족합니다! (${Math.floor(gameState.avatarForm.gauge)}%)`); return; }
+    const leadPet = gameState.units.find(u => u.factionId === 'player' && !u.isHero && u.deployed !== false);
+    gameState.avatarForm.active = true; gameState.avatarForm.gauge = 0;
+    const hasBead = gameState.equippedRelics.includes('rel_bead');
+    gameState.avatarForm.timer = (hasBead ? 20 : 15) + gameState.talents.way_oracle * 2;
+    if (leadPet) { gameState.avatarForm.spriteArch = leadPet.spriteArch; gameState.avatarForm.color = leadPet.color; gameState.avatarForm.subColor = leadPet.subColor; gameState.avatarForm.name = leadPet.name; }
+    SoundFX.conquer(); camera.shake = 12; spawnRingEffect(hero.x, hero.y, '#f97316', 150, 0.55);
+    addFloatingText(hero.x, hero.y - 48, `🔥 [신수 빙의] ${gameState.avatarForm.name} 화신 강림!`, '#f97316');
+    showToast('🔥', `15초간 [${gameState.avatarForm.name}] 거대 화신으로 변신합니다!`);
+}
+
+function evolveActiveMonster(uid, branchChoice = 'A') {
+    const p = getFaction('player');
+    const u = gameState.units.find(x => x.id === uid && x.factionId === 'player' && !x.isHero);
+    if (!p || !u) return;
+    const star = u.star || 1, costMana = 200 * star, costStone = 5 * star;
+    if (p.mana < costMana || gameState.soulStones < costStone) { showToast('🧬', `영혼석 ${costMana}💎 & 강화석 ${costStone}개가 필요합니다!`); return; }
+    p.mana -= costMana; gameState.soulStones -= costStone; u.star = star + 1;
+    if (u.star >= 5 && !u.evolvedBranch) {
+        const tpl = MONSTER_TYPES.find(m => m.id === u.typeId);
+        u.evolvedBranch = branchChoice;
+        if (tpl) u.name = branchChoice === 'A' ? `👑${tpl.evoA}` : `🌌${tpl.evoB}`;
+        u.atk = Math.round(u.atk * (branchChoice === 'A' ? 1.65 : 1.45));
+        u.maxHp = Math.round(u.maxHp * (branchChoice === 'B' ? 1.75 : 1.45)); u.hp = u.maxHp;
+        SoundFX.conquer(); showToast('👑', `최종 분기 진화 완료! [${u.name}] 탄생!`);
+    } else {
+        u.atk = Math.round(u.atk * 1.38 + 30); u.maxHp = Math.round(u.maxHp * 1.38 + 320); u.hp = u.maxHp;
+        SoundFX.captureSuccess(); showToast('⭐', `[${u.name}] ★${u.star}성 초월 진화 성공!`);
+    }
+    spawnRingEffect(u.x, u.y, '#fde047', 95, 0.5); updateHUD();
+}
+
+function upgradeHeroGear(type) {
+    const p = getFaction('player'), h = getPlayerHero(); if (!p || !h) return;
+    if (type === 'weapon') {
+        const costMana = 150 + gameState.gear.weaponLv * 120, costStone = 3 + Math.floor(gameState.gear.weaponLv * 1.5);
+        if (p.mana < costMana || gameState.soulStones < costStone) { showToast('⚒️', `영혼석 ${costMana}💎 & 강화석 ${costStone}개가 필요합니다!`); return; }
+        p.mana -= costMana; gameState.soulStones -= costStone; gameState.gear.weaponLv++; h.atk = Math.round(h.atk * 1.18 + 25);
+        SoundFX.captureSuccess(); showToast('⚔️', `신기 무기 +${gameState.gear.weaponLv}강 돌파!`);
+    } else if (type === 'armor') {
+        const costMana = 140 + gameState.gear.armorLv * 110, costStone = 3 + Math.floor(gameState.gear.armorLv * 1.5);
+        if (p.mana < costMana || gameState.soulStones < costStone) { showToast('⚒️', `영혼석 ${costMana}💎 & 강화석 ${costStone}개가 필요합니다!`); return; }
+        p.mana -= costMana; gameState.soulStones -= costStone; gameState.gear.armorLv++; h.maxHp = Math.round(h.maxHp * 1.18 + 240); h.hp = h.maxHp;
+        SoundFX.captureSuccess(); showToast('🛡️', `왕실 갑주 +${gameState.gear.armorLv}강 돌파!`);
+    }
+    updateHUD();
+}
+
+function challengeDungeon100Floor() {
+    const p = getFaction('player'), h = getPlayerHero(); if (!p || !h) return;
+    const floor = gameState.dungeonFloor, reqCP = Math.round(2500 * Math.pow(1.12, floor - 1)), myCP = calculateFactionCP(p);
+    if (myCP < reqCP * 0.72) { showToast('⚠️', `${floor}층 권장 전투력(${reqCP.toLocaleString()} CP) 대비 전투력이 부족합니다!`); return; }
+    const rewardMana = 260 + floor * 150, rewardStones = 5 + Math.floor(floor * 0.8);
+    p.mana += rewardMana; gameState.soulStones += rewardStones; gainHeroExp(h, 200 + floor * 70); gameState.dungeonFloor++;
+    SoundFX.conquer(); showToast('🗼', `시련의 탑 ${floor}층 돌파! +${rewardMana.toLocaleString()}💎 & 강화석 +${rewardStones}개!`); updateHUD();
+}
+
+function addPlayerMana(a) { const p = getFaction('player'); if (p) p.mana = Math.max(0, p.mana + a); }
+function getRealmProgression() {
+    const p = getFaction('player');
+    const tierObj = p ? BASE_TIERS[Math.min(BASE_TIERS.length - 1, p.base.tier - 1)] : BASE_TIERS[0];
+    const zeusSlain = gameState.olympus.defeatedGods.includes('god_zeus');
+    const dayBonus = gameState.timeCycle.phase === 'day' ? 0.25 : 0;
+    return { stageName: zeusSlain ? '🌌 만물의 신살군주' : tierObj.realmTitle, incomeMult: 1 + (p ? (p.base.tier - 1) * 0.15 : 0) + gameState.talents.way_kingship * 0.12 + dayBonus };
+}
+
+function challengeOlympusGod(godId) {
+    const god = OLYMPUS_GODS.find(g => g.id === godId), hero = getPlayerHero();
+    if (!god || !hero || gameState.activeMythicRaid) return;
+    const cont = CONTINENTS[5], arenaX = cont.x + 2400, arenaY = cont.y + 2400;
+    exitSpyCamera(true);
+    const prevX = hero.x, prevY = hero.y;
+    hero.x = arenaX; hero.y = arenaY + 210; camera.x = arenaX; camera.y = arenaY; camera.shake = 16; SoundFX.bossRoar();
+    gameState.units.forEach((u, i) => { if (u.factionId === 'player' && !u.isHero && u.deployed !== false) { u.x = arenaX + (i - 1.5) * 55; u.y = arenaY + 155; } });
+
+    const boss = {
+        id: gameState.nextEntityId++, isWild: true, isFieldBoss: true, isMythicRaidBoss: true, olympusGodId: god.id,
+        isHumanoidGod: true, godRoleType: god.roleType, godMainCol: god.mainCol, godCapeCol: god.capeCol, godHairCol: god.hairCol,
+        continentId: cont.id, typeId: god.id, name: `⚡[올림푸스 가디언] ${god.name}`,
+        rarity: 'GOD', role: '주신', element: '창세', tier: 6, color: '#fde047', subColor: '#f59e0b',
+        x: arenaX, y: arenaY - 70, homeX: arenaX, homeY: arenaY, facingAngle: Math.PI / 2, walkPhase: 0,
+        hp: Math.round(3500 * god.mult), maxHp: Math.round(3500 * god.mult), atk: Math.round(90 * god.mult * 0.7),
+        range: 110, speed: 155, atkSpeed: 0.85, atkCooldown: 0, radius: 42, wanderTimer: 2, targetEntity: hero
+    };
+    gameState.wildMonsters.push(boss);
+    gameState.activeMythicRaid = { raidObj: { name: god.name, rewardMana: god.rewardMana, rewardStones: god.rewardStones }, olympusGodId: god.id, bossId: boss.id, returnX: prevX, returnY: prevY };
+    document.getElementById('olympusModal').classList.add('hidden');
+    showToast('⚡', `신살전 개시! 인간형 올림푸스 가디언 [${god.name}] 강림!`);
+}
+
+function calculateFactionCP(f) {
+    if (!f) return 1000;
+    const h = gameState.units.find(u => u.factionId === f.id && u.isHero);
+    const sq = gameState.units.filter(u => u.factionId === f.id && !u.isHero);
+    const heroScore = h ? (h.level * 450 + h.atk * 18 + h.maxHp * 0.7) : 1200;
+    const squadScore = sq.reduce((s, u) => s + u.atk * 22 + u.maxHp * 0.9 + (u.isGeneral ? 15000 : 0), 0);
+    const gearScore = f.isPlayer ? (gameState.gear.weaponLv * 900 + gameState.gear.armorLv * 800 + gameState.equippedRelics.length * 2500) : 0;
+    const defScore = f.base.tier * 2500 + (f.base.wallLevel * 1500) + (f.base.turrets.length * 1000);
+    return Math.round(heroScore + squadScore + gearScore + defScore);
+}
+function getNationGrade(cp) {
+    if (cp >= 2000000) return { grade: 'SSS급' };
+    if (cp >= 600000) return { grade: 'SS급' };
+    if (cp >= 180000) return { grade: 'S급' };
+    if (cp >= 50000) return { grade: 'A급' };
+    if (cp >= 12000) return { grade: 'B급' };
+    return { grade: 'C급' };
+}
+function isHostileToPlayer(f) { if (!f || f.isPlayer) return false; const r = getRootMaster(f); if (r.id === 'player' || gameState.allies.includes(f.id)) return false; return gameState.wars.includes(f.id) || gameState.wars.includes(r.id); }
+
+function declareWarWithFaction(fid) { const t = getFaction(fid); if (!t || t.isPlayer) return; gameState.allies = gameState.allies.filter(id => id !== fid); if (!gameState.wars.includes(fid)) gameState.wars.push(fid); SoundFX.bossRoar(); showToast('⚔️', `[${t.name}] 왕국에 선전포고!`); updateHUD(); }
+function formAllianceWithFaction(fid) { const p = getFaction('player'), t = getFaction(fid); if (!p || !t) return; const cost = 200 + t.base.tier * 80; if (p.mana < cost) { showToast('💎', `동맹 예물(${cost}💎) 부족!`); return; } p.mana -= cost; gameState.wars = gameState.wars.filter(id => id !== fid); if (!gameState.allies.includes(fid)) gameState.allies.push(fid); SoundFX.captureSuccess(); showToast('🤝', `[${t.name}] 군사 동맹 체결!`); updateHUD(); }
+function breakAllianceWithFaction(fid, warNow) { const t = getFaction(fid); if (!t) return; gameState.allies = gameState.allies.filter(id => id !== fid); if (warNow) { if (!gameState.wars.includes(fid)) gameState.wars.push(fid); SoundFX.bossRoar(); showToast('⚔️', `[배신 공성!] '${t.name}' 침공 개시!`); } else showToast('💔', `[${t.name}] 동맹 해제.`); updateHUD(); }
+
+function getGarrisonBonuses() {
+    const b = { guardCnt: 0, mineManaPerSec: 0, smithStonesPer10s: 0, altarAtkMult: 1.0 };
+    gameState.garrisonMonsters.forEach(g => {
+        const tpl = MONSTER_TYPES.find(m => m.id === g.typeId), tier = tpl ? tpl.tier : 2;
+        if (g.role === 'guard') b.guardCnt++;
+        else if (g.role === 'mine') b.mineManaPerSec += tier * 6;
+        else if (g.role === 'smith') b.smithStonesPer10s += tier * (g.typeId === 'kr_bulgasari' ? 2 : 1);
+        else if (g.role === 'altar') b.altarAtkMult += tier * 0.05;
+    });
+    return b;
+}
+function sendUnitToVirtualGarrison(uid) {
+    const idx = gameState.units.findIndex(u => u.id === uid && u.factionId === 'player' && !u.isHero); if (idx === -1) return;
+    const u = gameState.units.splice(idx, 1)[0];
+    gameState.garrisonMonsters.push({ id: gameState.nextEntityId++, typeId: u.typeId, spriteArch: u.spriteArch, name: u.name, star: u.star || 1, isGeneral: u.isGeneral, role: u.typeId === 'kr_bulgasari' ? 'smith' : 'mine' });
+    showToast('🏰', `[${u.name}] 성안 보관소 배치 완료!`); updateHUD();
+}
+function deployFromVirtualGarrison(gid) {
+    const sq = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false);
+    if (sq.length >= 4) { showToast('⚠️', '출격 4인 파티가 가득 찼습니다!'); return; }
+    const idx = gameState.garrisonMonsters.findIndex(g => g.id === gid); if (idx === -1) return;
+    const g = gameState.garrisonMonsters.splice(idx, 1)[0], p = getFaction('player'), h = getPlayerHero();
+    const unit = g.typeId === 'golem' ? spawnGuardianGolem(p) : createTamedUnitFromTemplate(p, MONSTER_TYPES.find(m => m.id === g.typeId) || MONSTER_TYPES[0], (h ? h.x : p.base.x) + 50, (h ? h.y : p.base.y) + 50, 1.0, g.isGeneral);
+    if (g.typeId !== 'golem') { unit.name = g.name; unit.star = g.star || 1; unit.deployed = true; gameState.units.push(unit); }
+    SoundFX.dash(); showToast('⚔️', `[${unit.name}] 출격 파티 합류!`); updateHUD();
+}
+function changeGarrisonRole(gid, role) { const g = gameState.garrisonMonsters.find(x => x.id === gid); if (g) { g.role = role; updateHUD(); } }
+function bulkSalvageLowTierGarrison() {
+    const p = getFaction('player'); if (!p) return;
+    let cnt = 0, gain = 0, stones = 0;
+    for (let i = gameState.garrisonMonsters.length - 1; i >= 0; i--) {
+        const item = gameState.garrisonMonsters[i]; if (item.isGeneral) continue;
+        const tpl = MONSTER_TYPES.find(m => m.id === item.typeId);
+        if (!tpl || tpl.rarity === 'N' || tpl.rarity === 'R') { gameState.garrisonMonsters.splice(i, 1); cnt++; gain += 90; stones += 3; }
+    }
+    if (cnt > 0) { p.mana += gain; gameState.soulStones += stones; SoundFX.captureSuccess(); showToast('💎', `${cnt}마리 환원 (+${gain}💎, 강화석 +${stones}개)`); updateHUD(); }
+}
+
+function openMonsterCardPack(packType) {
+    const p = getFaction('player'); if (!p) return;
+    const cost = packType === 'relic' ? 500 : (packType === 'basic' ? 120 : 400);
+    if (p.mana < cost) { showToast('💎', `영혼석(${cost}💎) 부족!`); return; }
+    p.mana -= cost; SoundFX.captureSuccess();
+    if (packType === 'relic') {
+        const rel = MYTHIC_RELICS[Math.floor(Math.random() * MYTHIC_RELICS.length)];
+        if (!gameState.ownedRelics.includes(rel.id)) gameState.ownedRelics.push(rel.id); else gameState.soulStones += 15;
+        document.getElementById('cardPackResultArea').innerHTML = `<div class="p-4 rounded-2xl border-2 border-pink-400 bg-slate-900 text-center space-y-1"><div class="text-xs font-black text-pink-300">🧿 신화 부적 유물 획득!</div><div class="text-base font-black text-amber-200">${rel.name}</div><div class="text-xs text-slate-300">${rel.desc}</div></div>`;
+        updateHUD(); return;
+    }
+    const r = Math.random();
+    let rar = packType === 'basic' ? (r > 0.85 ? 'SR' : (r > 0.45 ? 'R' : 'N')) : (r > 0.92 ? 'LR' : (r > 0.65 ? 'UR' : 'SR'));
+    const pool = MONSTER_TYPES.filter(m => m.rarity === rar);
+    const picked = (pool.length ? pool : MONSTER_TYPES)[Math.floor(Math.random() * (pool.length || MONSTER_TYPES.length))];
+    if (!gameState.unlockedSpecies.includes(picked.id)) gameState.unlockedSpecies.push(picked.id);
+    const curDep = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false).length;
+    const contMult = CONTINENTS[Math.min(5, picked.tier - 1)].statMult;
+    const u = createTamedUnitFromTemplate(p, picked, p.base.x + 50, p.base.y + 70, contMult);
+    if (curDep < 4) { u.deployed = true; gameState.units.push(u); }
+    else gameState.garrisonMonsters.push({ id: gameState.nextEntityId++, typeId: picked.id, spriteArch: picked.spriteArch, name: u.name, star: 1, role: 'mine' });
+    const sprUrl = getCelMonsterSprite(picked, 'right', 0).toDataURL();
+    document.getElementById('cardPackResultArea').innerHTML = `<div class="w-44 p-3 rounded-2xl border-2 border-amber-400 bg-slate-900 text-center"><div class="text-[10px] font-black text-amber-300">[${picked.myth}] ${picked.rarity} · 개체 ${u.potGrade}급</div><img src="${sprUrl}" class="w-16 h-16 mx-auto object-contain"><div class="font-black text-xs text-white truncate">${u.name}</div></div>`;
+    updateHUD();
+}
+
+function dispatchSpyToFaction(fid) { const p = getFaction('player'), t = getFaction(fid); if (!p || !t || p.mana < 150) { showToast('💎', '첩자 비용(150💎) 부족!'); return; } p.mana -= 150; gameState.spies.push({ factionId: fid, timer: 180 }); SoundFX.dash(); showToast('🕵️', `[${t.name}] 성채 첩자 잠입!`); updateHUD(); }
+function enterSpyCamera(fid) { const t = getFaction(fid); if (!t) return; gameState.spyCamFactionId = fid; camera.x = t.base.x; camera.y = t.base.y; document.getElementById('spyCrtOverlay').classList.remove('hidden'); document.getElementById('spyCamBanner').classList.remove('hidden'); document.getElementById('spyCamLabel').textContent = `👁️ [${t.name}] 실시간 CCTV 관전`; document.getElementById('diplomacyDrawer').classList.add('hidden'); }
+function exitSpyCamera(silent = false) { if (!gameState.spyCamFactionId) return; gameState.spyCamFactionId = null; const h = getPlayerHero(); if (h) { camera.x = h.x; camera.y = h.y; } document.getElementById('spyCrtOverlay').classList.add('hidden'); document.getElementById('spyCamBanner').classList.add('hidden'); if (!silent) showToast('🔙', '내 군주 시점으로 복귀했습니다.'); }
+function executeSpySabotage(fid, op) { const p = getFaction('player'), t = getFaction(fid); if (!p || !t || p.mana < 180) { showToast('💎', '공작 자금(180💎) 부족!'); return; } p.mana -= 180; SoundFX.captureSuccess(); if (op === 'steal') { p.mana += 580; showToast('💰', '국고 절도 성공! +580💎!'); } else { t.base.wallHp = 0; t.base.hp = Math.round(t.base.hp * 0.7); showToast('🐎', '목마 공작으로 성벽 파괴!'); } updateHUD(); }
+function proposeRoyalMarriage(fid) { const p = getFaction('player'), t = getFaction(fid); if (!p || !t || p.mana < 350) { showToast('💎', '왕실 예물(350💎) 부족!'); return; } p.mana -= 350; p.mana += 420; gameState.soulStones += 12; gameState.royal.spouseName = t.royalChild || `${t.name} 왕녀`; gameState.royal.spouseBuffDesc = t.spouseBuffDesc || '왕실 권능 (수입 +25% · 공격 +15%)'; if (!gameState.allies.includes(fid)) gameState.allies.push(fid); SoundFX.conquer(); showToast('💍', `[${t.name}] 왕실과 성혼!`); updateHUD(); }
+
+// ============================================================================
+// 5. WORLD INITIALIZATION & SPAWNING
+// ============================================================================
+function generateTerrainDecorations() {
+    gameState.decorations = [];
+    CONTINENTS.forEach(c => {
+        for (let i = 0; i < 110; i++) {
+            const r = Math.random();
+            const propType = c.id === 'c_ocean' || c.id === 'c_olympus' ? (r < 0.55 ? 'ruins' : 'tree') : (r < 0.35 ? 'pine' : (r < 0.5 ? 'ruins' : 'tree'));
+            gameState.decorations.push({ x: c.x + 160 + Math.random() * (c.w - 320), y: c.y + 160 + Math.random() * (c.h - 320), propType });
+        }
+    });
+}
+
+function createInitialCivData(f) {
+    const buildings = [], citizens = [];
+    for (let i = 0; i < Math.min(7, 2 + f.base.tier); i++) { const ang = i * 1.15, dist = 100 + Math.floor(i / 4) * 55; buildings.push({ type: i % 2 === 0 ? 'house' : 'barracks', offsetX: Math.cos(ang) * dist, offsetY: Math.sin(ang) * dist }); }
+    const count = f.isPlayer ? 8 : 3;
+    for (let i = 0; i < count; i++) { const a = Math.random() * 6.28, d = 45 + Math.random() * 90; citizens.push({ id: gameState.nextEntityId++, color: ['#84cc16', '#f97316', '#eab308', '#38bdf8'][i % 4], x: f.base.x + Math.cos(a) * d, y: f.base.y + Math.sin(a) * d, tx: f.base.x + Math.cos(a + 1.5) * d, ty: f.base.y + Math.sin(a + 1.5) * d, speed: 44 + Math.random() * 14, walkPhase: Math.random() * 6 }); }
+    return { buildings, citizens };
+}
+
+function initWorld(playerName, savedData = null) {
+    gameState.factions = []; gameState.units = []; gameState.wildMonsters = []; gameState.eventPickups = []; gameState.eventVfxParticles = [];
+    gameState.projectiles = []; gameState.slashEffects = []; gameState.particles = []; gameState.floatingTexts = [];
+    gameState.garrisonMonsters = []; gameState.spies = []; gameState.spyCamFactionId = null; gameState.compassTarget = null;
+    if (savedData) {
+        if (savedData.allies) gameState.allies = savedData.allies;
+        if (savedData.wars) gameState.wars = savedData.wars;
+        if (savedData.soulStones !== undefined) gameState.soulStones = savedData.soulStones;
+        if (savedData.dungeonFloor) gameState.dungeonFloor = savedData.dungeonFloor;
+        if (savedData.gear) gameState.gear = savedData.gear;
+        if (savedData.talents) gameState.talents = savedData.talents;
+        if (savedData.ownedRelics) gameState.ownedRelics = savedData.ownedRelics;
+        if (savedData.equippedRelics) gameState.equippedRelics = savedData.equippedRelics;
+    }
+
+    generateTerrainDecorations();
+    const pClass = HERO_CLASSES[selectedHeroClassKey];
+    if (!savedData && pClass && pClass.initTalent) gameState.talents[pClass.initTalent] = 1;
+
+    FACTION_PRESETS.forEach(preset => {
+        const sf = savedData ? savedData.factions.find(x => x.id === preset.id) : null;
+        const tier = sf ? sf.baseTier : preset.startTier;
+        const bt = BASE_TIERS[Math.min(BASE_TIERS.length - 1, tier - 1)];
+        const f = {
+            id: preset.id, title: bt.realmTitle, name: preset.isPlayer ? (sf ? sf.name : (playerName || '태초의 영지')) : preset.name,
+            isPlayer: preset.isPlayer, continentId: preset.continentId, royalChild: preset.royalChild, spouseBuffDesc: preset.spouseBuffDesc,
+            color: preset.color, capeColor: preset.capeColor, lightColor: preset.lightColor, masterId: sf ? sf.masterId : null,
+            base: { x: preset.startX, y: preset.startY, tier, hp: bt.maxHp, maxHp: bt.maxHp, radius: bt.radius, attackTimer: 0, wallLevel: tier >= 4 ? 1 : 0, wallHp: tier >= 4 ? 3500 : 0, wallMaxHp: 3500, wallRadius: 150, turrets: [] },
+            mana: sf ? sf.mana : (preset.isPlayer ? 550 : tier * 400), civ: null
+        };
+        if (tier >= 3 && !preset.isPlayer) f.base.turrets.push({ x: preset.startX + 95, y: preset.startY + 95 });
+        f.civ = createInitialCivData(f);
+        gameState.factions.push(f);
+        const hLv = (preset.isPlayer && savedData && savedData.hero) ? savedData.hero.level : preset.heroLv;
+        const h = spawnHeroUnit(f, preset.isPlayer ? pClass : null, hLv);
+        if (preset.isPlayer && gameState.gear) {
+            h.atk = Math.round(h.atk * Math.pow(1.18, gameState.gear.weaponLv) + gameState.gear.weaponLv * 25);
+            h.maxHp = Math.round(h.maxHp * Math.pow(1.18, gameState.gear.armorLv) + gameState.gear.armorLv * 240);
+            h.hp = h.maxHp;
+        }
+        if (!preset.isPlayer && preset.pets) {
+            preset.pets.forEach((pid, idx) => {
+                const tpl = MONSTER_TYPES.find(m => m.id === pid);
+                if (tpl) gameState.units.push(createTamedUnitFromTemplate(f, tpl, preset.startX + (idx - 0.5) * 80, preset.startY + 80, preset.statMult || 1.0, false));
+            });
+        }
+    });
+
+    const pFaction = getFaction('player');
+    spawnGuardianGolem(pFaction);
+
+    CONTINENTS.forEach(cont => {
+        spawnRegionalGeneral(cont);
+        for (let i = 0; i < 22; i++) spawnWildMonsterAt(cont.x + 250 + Math.random() * (cont.w - 500), cont.y + 250 + Math.random() * (cont.h - 500), cont);
+    });
+    ensureHighDensityMonstersAroundHero(true);
+
+    const h = getPlayerHero();
+    if (h) { camera.x = h.x; camera.y = h.y; }
+    updateHUD();
+}
+
+function spawnRegionalGeneral(cont) {
+    if (gameState.wildMonsters.some(w => w.isGeneral && w.continentId === cont.id)) return;
+    const gx = cont.x + cont.w * 0.65, gy = cont.y + cont.h * 0.35;
+    const baseHp = Math.round(4800 * cont.statMult), baseAtk = Math.round(105 * Math.pow(cont.statMult, 0.72));
+    gameState.wildMonsters.push({
+        id: gameState.nextEntityId++, isWild: true, isFieldBoss: true, isGeneral: true, continentId: cont.id,
+        typeId: cont.genId, myth: cont.genMyth, spriteArch: cont.genArch, name: `👑[지역장군] ${cont.genName}`,
+        rarity: 'GENERAL', role: '대장군', element: '패왕', tier: cont.tierNum, color: cont.genCol, subColor: cont.genSub,
+        potGrade: 'SSS', crit: 25, pen: 25, x: gx, y: gy, homeX: gx, homeY: gy, facingAngle: Math.PI / 2, walkPhase: 0,
+        hp: baseHp, maxHp: baseHp, atk: baseAtk, range: 90, speed: 120, atkSpeed: 0.95, atkCooldown: 0, radius: 42, wanderTimer: 2
+    });
+}
+
+function ensureHighDensityMonstersAroundHero(initialBurst = false) {
+    const hero = getPlayerHero(); if (!hero) return;
+    const cont = getContinentAt(hero.x, hero.y);
+    const nearbyCount = gameState.wildMonsters.filter(w => Math.hypot(w.x - hero.x, w.y - hero.y) <= 1450).length;
+    const targetCount = 18, toSpawn = initialBurst ? targetCount : Math.max(0, targetCount - nearbyCount);
+    for (let i = 0; i < toSpawn; i++) {
+        const ang = Math.random() * Math.PI * 2, dist = (initialBurst ? 240 : 420) + Math.random() * 880;
+        const sx = clamp(hero.x + Math.cos(ang) * dist, cont.x + 150, cont.x + cont.w - 150);
+        const sy = clamp(hero.y + Math.sin(ang) * dist, cont.y + 150, cont.y + cont.h - 150);
+        if (gameState.factions.some(f => Math.hypot(f.base.x - sx, f.base.y - sy) < 220)) continue;
+        spawnWildMonsterAt(sx, sy, cont);
+    }
+}
+
+function spawnWildMonsterAt(x, y, cont, forcedTpl = null, forceHighPot = false) {
+    const isNight = gameState.timeCycle.phase === 'night';
+    let pool = MONSTER_TYPES.filter(m => m.continents.includes(cont.id));
+    if (isNight) {
+        const yokaiPool = MONSTER_TYPES.filter(m => (m.myth === '한국 신화' || m.myth === '일본 신화') && m.tier <= cont.tierNum + 1);
+        if (yokaiPool.length && Math.random() < 0.65) pool = yokaiPool;
+    }
+    const chosenPool = pool.length ? pool : MONSTER_TYPES.slice(0, 5);
+    const tpl = forcedTpl || chosenPool[Math.floor(Math.random() * chosenPool.length)];
+    const variant = forceHighPot
+        ? PREFIX_VARIANTS[3 + Math.floor(Math.random() * 3)]
+        : PREFIX_VARIANTS[Math.floor(Math.random() * PREFIX_VARIANTS.length)];
+    const isRare = variant.grade === 'SS' || variant.grade === 'SSS';
+    const mult = cont.statMult * variant.hpMult, atkMult = Math.pow(cont.statMult, 0.72) * variant.atkMult;
+
+    gameState.wildMonsters.push({
+        id: gameState.nextEntityId++, isWild: true, isElite: isRare, continentId: cont.id, typeId: tpl.id, myth: tpl.myth, spriteArch: tpl.spriteArch,
+        name: `${variant.prefix} ${tpl.name}`, potGrade: variant.grade, crit: variant.crit, pen: variant.pen,
+        rarity: tpl.rarity, role: tpl.role, element: tpl.element, tier: cont.tierNum, color: tpl.color, subColor: tpl.subColor,
+        x, y, homeX: x, homeY: y, facingAngle: Math.random() * 6.28, walkPhase: Math.random() * 6,
+        hp: Math.round(tpl.hp * mult), maxHp: Math.round(tpl.hp * mult), atk: Math.round(tpl.atk * atkMult),
+        range: tpl.range, speed: tpl.speed * 0.78 * variant.spdMult, atkSpeed: tpl.atkSpeed, atkCooldown: 0,
+        radius: isRare ? tpl.radius + 4 : tpl.radius, wanderTimer: 1 + Math.random() * 2
+    });
+}
+
+function spawnGuardianGolem(f) {
+    const g = {
+        id: gameState.nextEntityId++, factionId: f.id, isHero: false, isTank: true, isGuardianGolem: true, deployed: true,
+        myth: '한국 신화', rarity: 'UR', role: '수호탱커', element: '강철·대지', typeId: 'golem', spriteArch: 'golem',
+        name: '🛡️ 고대 수호 골렘', tier: 4, star: 1, potGrade: 'SS', crit: 12, pen: 15, color: '#64748b', subColor: '#38bdf8', factionColor: f.color,
+        x: f.base.x + 56, y: f.base.y + 72, facingAngle: Math.PI / 2, walkPhase: 0,
+        hp: 6500, maxHp: 6500, damageReduction: 0.45, atk: 155, range: 70, speed: 198, atkSpeed: 0.9, atkCooldown: 0, slamCooldown: 0, radius: 22
+    };
+    gameState.units.push(g); return g;
+}
+
+function spawnHeroUnit(f, cls, lv = 1) {
+    const isP = f.isPlayer, b = lv - 1;
+    const h = {
+        id: gameState.nextEntityId++, factionId: f.id, isHero: true, typeId: 'hero', name: f.name, level: lv, exp: 0, maxExp: Math.round(140 * Math.pow(1.22, Math.min(45, b))),
+        color: f.color, capeColor: f.capeColor, x: f.base.x, y: f.base.y + 65, facingAngle: Math.PI / 2, walkPhase: 0, dashTimer: 0, dashVx: 0, dashVy: 0,
+        hp: (isP ? cls.hp : 1000) + b * 220, maxHp: (isP ? cls.hp : 1000) + b * 220, atk: (isP ? cls.atk : 78) + b * 25,
+        range: isP ? cls.range : 90, speed: isP ? cls.speed : 172, atkSpeed: 0.82, atkCooldown: 0, radius: 18,
+        patrolTx: f.base.x + 220, patrolTy: f.base.y + 220, speech: '', speechTimer: 0, captureCooldown: 0
+    };
+    gameState.units.push(h); return h;
+}
+function createTamedUnitFromTemplate(f, tpl, x, y, statMult = 1.0, isGeneral = false) {
+    const atkMult = Math.pow(statMult, 0.72), variant = PREFIX_VARIANTS[Math.floor(Math.random() * PREFIX_VARIANTS.length)];
+    return {
+        id: gameState.nextEntityId++, factionId: f.id, isHero: false, isTank: tpl.role === '탱커', isGeneral,
+        myth: tpl.myth || '한국 신화', rarity: isGeneral ? 'GENERAL' : tpl.rarity, role: tpl.role, element: tpl.element,
+        typeId: tpl.id, spriteArch: tpl.spriteArch, name: isGeneral ? tpl.name : `${variant.prefix} ${tpl.name}`,
+        potGrade: isGeneral ? 'SSS' : variant.grade, crit: isGeneral ? 28 : variant.crit, pen: isGeneral ? 25 : variant.pen,
+        tier: tpl.tier, star: 1, color: tpl.color, subColor: tpl.subColor, factionColor: f.color,
+        x, y, facingAngle: Math.PI / 2, walkPhase: 0,
+        hp: Math.round(tpl.hp * statMult * (isGeneral ? 1.8 : variant.hpMult)), maxHp: Math.round(tpl.hp * statMult * (isGeneral ? 1.8 : variant.hpMult)),
+        atk: Math.round(tpl.atk * atkMult * (isGeneral ? 1.65 : variant.atkMult)), range: tpl.range, speed: tpl.speed * variant.spdMult, atkSpeed: tpl.atkSpeed, atkCooldown: 0, radius: tpl.radius
+    };
+}
+
+function getPlayerHero() { return gameState.units.find(u => u.factionId === 'player' && u.isHero); }
+function getFaction(id) { return gameState.factions.find(f => f.id === id); }
+function getRootMaster(f) { let c = f, g = 0; while (c && c.masterId && g < 20) { const p = getFaction(c.masterId); if (!p || p.id === c.id) break; c = p; g++; } return c; }
+function areAllies(a, b) { if (a === b) return true; const fA = getFaction(a), fB = getFaction(b); if (!fA || !fB) return false; const rA = getRootMaster(fA).id, rB = getRootMaster(fB).id; return rA === rB || (rA === 'player' && gameState.allies.includes(rB)) || (rB === 'player' && gameState.allies.includes(rA)); }
+function getPlayerVassals() { return gameState.factions.filter(f => !f.isPlayer && getRootMaster(f).id === 'player'); }
+
+function triggerPrimaryAttack() {
+    const hero = getPlayerHero(); if (!hero || gameState.cooldowns.primary > 0) return;
+    exitSpyCamera(true); SoundFX.slash(); gameState.cooldowns.primary = 0.28;
+    const ang = gameState.autoAimTarget ? Math.atan2(gameState.autoAimTarget.y - hero.y, gameState.autoAimTarget.x - hero.x) : hero.facingAngle;
+    hero.facingAngle = ang;
+    const isAvatar = gameState.avatarForm.active, reach = hero.range + (isAvatar ? 78 : 34);
+    const gBonus = getGarrisonBonuses(), syn = getPartyMythSynergy(), rel = getActiveRelicBonuses();
+    const finalAtk = Math.round(hero.atk * gBonus.altarAtkMult * syn.atkMult * (1 + rel.atkBonus) * (isAvatar ? 2.1 : 1.0));
+    gameState.slashEffects.push({ x: hero.x + Math.cos(ang) * 32, y: hero.y + Math.sin(ang) * 32, angle: ang, radius: reach, color: isAvatar ? '#f97316' : '#38bdf8', life: 0.22, maxLife: 0.22 });
+    hitEnemiesInRadius(hero, hero.x + Math.cos(ang) * (reach * 0.55), hero.y + Math.sin(ang) * (reach * 0.55), reach * 0.92, finalAtk);
+}
+function triggerWhirlwindSkill() {
+    const hero = getPlayerHero(); if (!hero || gameState.cooldowns.whirlwind > 0) return;
+    exitSpyCamera(true); SoundFX.heavySkill(); gameState.cooldowns.whirlwind = 2.0; camera.shake = 10;
+    const isAvatar = gameState.avatarForm.active, gBonus = getGarrisonBonuses(), syn = getPartyMythSynergy(), rel = getActiveRelicBonuses();
+    const rad = isAvatar ? 230 : 170, dmg = Math.round(hero.atk * 2.2 * gBonus.altarAtkMult * syn.atkMult * (1 + rel.atkBonus) * (isAvatar ? 2.1 : 1.0));
+    spawnRingEffect(hero.x, hero.y, isAvatar ? '#f97316' : '#fbbf24', rad, 0.38);
+    hitEnemiesInRadius(hero, hero.x, hero.y, rad, dmg);
+    addFloatingText(hero.x, hero.y - 38, isAvatar ? '🔥 신수 화신 대폭발!' : '💥 CRITICAL! 패왕 일섬!', '#fde047');
+}
+function triggerDash() {
+    const hero = getPlayerHero(); if (!hero || gameState.cooldowns.dash > 0) return;
+    exitSpyCamera(true); SoundFX.dash();
+    gameState.cooldowns.dash = gameState.equippedRelics.includes('rel_hat') ? 0.78 : 1.2;
+    let dx = input.joyX, dy = input.joyY;
+    if (dx === 0 && dy === 0) { if (input.keys['KeyW'] || input.keys['ArrowUp']) dy -= 1; if (input.keys['KeyS'] || input.keys['ArrowDown']) dy += 1; if (input.keys['KeyA'] || input.keys['ArrowLeft']) dx -= 1; if (input.keys['KeyD'] || input.keys['ArrowRight']) dx += 1; }
+    const ang = (dx !== 0 || dy !== 0) ? Math.atan2(dy, dx) : hero.facingAngle;
+    hero.dashTimer = 0.18; hero.dashVx = Math.cos(ang) * 740; hero.dashVy = Math.sin(ang) * 740;
+    spawnRingEffect(hero.x, hero.y, '#38bdf8', 48, 0.25);
+}
+function triggerCaptureThrow() {
+    const hero = getPlayerHero(); if (!hero || gameState.cooldowns.capture > 0) return;
+    const capThresh = gameState.timeCycle.phase === 'night' ? 0.72 : 0.58;
+    let target = null, best = 420;
+    gameState.wildMonsters.forEach(w => { const d = Math.hypot(w.x - hero.x, w.y - hero.y); if (d < best && (w.hp / w.maxHp) <= capThresh) { best = d; target = w; } });
+    if (!target) { addFloatingText(hero.x, hero.y - 30, `체력 ${Math.round(capThresh * 100)}% 이하 몬스터에게 사용하세요!`, '#fbbf24'); return; }
+    gameState.cooldowns.capture = 0.72; SoundFX.captureThrow();
+    gameState.projectiles.push({ x: hero.x, y: hero.y, target, tx: target.x, ty: target.y, speed: 700, color: '#34d399', isCaptureTalisman: true, attackerFactionId: 'player' });
+}
+function hitEnemiesInRadius(hero, cx, cy, rad, dmg) {
+    let hit = false;
+    gameState.wildMonsters.forEach(w => { if (Math.hypot(w.x - cx, w.y - cy) <= rad + w.radius) { hit = true; w.hp -= Math.round(dmg * 1.35); w.lastAttackerFactionId = 'player'; spawnHitParticles(w.x, w.y, '#60a5fa', 5); addFloatingText(w.x, w.y - 20, `-${Math.round(dmg * 1.35).toLocaleString()}`, '#fde047'); } });
+    gameState.units.forEach(u => { if (!areAllies('player', u.factionId) && Math.hypot(u.x - cx, u.y - cy) <= rad + u.radius) { hit = true; if (!gameState.wars.includes(u.factionId)) gameState.wars.push(u.factionId); u.hp -= dmg; spawnHitParticles(u.x, u.y, '#ef4444', 5); } });
+    gameState.factions.forEach(f => {
+        if (!areAllies('player', f.id) && Math.hypot(f.base.x - cx, f.base.y - cy) <= rad + f.base.radius) {
+            hit = true; if (!gameState.wars.includes(f.id)) gameState.wars.push(f.id);
+            if (f.base.wallHp > 0) { f.base.wallHp = Math.max(0, f.base.wallHp - dmg); addFloatingText(f.base.x, f.base.y - 40, `🧱 성벽 -${dmg}`, '#94a3b8'); }
+            else { f.base.hp -= dmg; spawnHitParticles(f.base.x, f.base.y, '#fbbf24', 6); if (f.base.hp <= 0) conquerFactionBase(getFaction('player'), f); }
+        }
+    });
+    if (hit) {
+        const beadMult = gameState.equippedRelics.includes('rel_bead') ? 2.0 : 1.0;
+        gameState.avatarForm.gauge = Math.min(100, gameState.avatarForm.gauge + 8 * beadMult);
+        camera.shake = Math.max(camera.shake, 3);
+    }
+}
+
+function conquerFactionBase(att, def) {
+    if (!att || !def) return;
+    const root = getRootMaster(att); if (root.id === getRootMaster(def).id) return;
+    def.masterId = root.id; def.base.hp = def.base.maxHp; gameState.wars = gameState.wars.filter(id => id !== def.id);
+    if (root.isPlayer) { SoundFX.conquer(); gameState.soulStones += 15; showToast('👑', `[${def.name}] 왕국 정복 완료! (+강화석 15개)`); }
+}
+
+function executeCaptureAttempt(faction, w) {
+    if (!faction || !w || w.hp <= 0) return;
+    const cont = getContinentAt(w.x, w.y);
+    const idx = gameState.wildMonsters.indexOf(w); if (idx !== -1) gameState.wildMonsters.splice(idx, 1);
+    const baseTpl = MONSTER_TYPES.find(m => m.id === w.typeId) || {
+        id: w.typeId, myth: w.myth || '한국 신화', spriteArch: w.spriteArch, rarity: w.isGeneral ? 'GENERAL' : 'SR', role: w.role || '대장군', element: w.element || '패왕',
+        name: w.name.replace(/^👑\[지역장군\] |^🌀\[균열난입\] /, ''), tier: cont.tierNum, color: w.color, subColor: w.subColor,
+        hp: Math.round(w.maxHp / cont.statMult), atk: Math.round(w.atk / Math.pow(cont.statMult, 0.72)), range: w.range, speed: w.speed, atkSpeed: w.atkSpeed, radius: w.radius
+    };
+
+    if (faction.isPlayer) {
+        if (!gameState.unlockedSpecies.includes(baseTpl.id)) gameState.unlockedSpecies.push(baseTpl.id);
+        const curDep = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false).length;
+        const u = createTamedUnitFromTemplate(faction, baseTpl, w.x, w.y, cont.statMult, w.isGeneral);
+        if (w.isGeneral) u.name = `👑${baseTpl.name}`;
+        if (curDep < 4) { u.deployed = true; gameState.units.push(u); }
+        else gameState.garrisonMonsters.push({ id: gameState.nextEntityId++, typeId: baseTpl.id, spriteArch: baseTpl.spriteArch, name: u.name, star: 1, isGeneral: w.isGeneral, role: 'guard' });
+        SoundFX.captureSuccess();
+        if (w.isGeneral) { showToast('👑', `[역전 영입!] 장군 '${u.name}'이(가) 휘하에 합류했습니다!`); setTimeout(() => spawnRegionalGeneral(cont), 35000); }
+        else addFloatingText(w.x, w.y - 28, `✨ [${u.potGrade}급] ${u.name} 포획!`, '#34d399');
+    } else {
+        const aiSquad = gameState.units.filter(u => u.factionId === faction.id && !u.isHero);
+        if (aiSquad.length >= 4) { const weakest = aiSquad.sort((a, b) => a.atk - b.atk)[0]; const wIdx = gameState.units.indexOf(weakest); if (wIdx !== -1) gameState.units.splice(wIdx, 1); }
+        gameState.units.push(createTamedUnitFromTemplate(faction, baseTpl, w.x, w.y, cont.statMult, w.isGeneral));
+    }
+}
+
+function gainHeroExp(h, amt) {
+    if (!h) return;
+    h.exp += amt;
+    while (h.exp >= h.maxExp && h.level < 300) {
+        h.exp -= h.maxExp; h.level++; h.maxExp = Math.round(h.maxExp * 1.2 + 45); h.maxHp += 240; h.hp = h.maxHp; h.atk += 26;
+        if (h.factionId === 'player') { gameState.talents.points++; SoundFX.captureSuccess(); addFloatingText(h.x, h.y - 42, `⭐ LEVEL UP! (Lv.${h.level} · 특성+1)`, '#fde047'); }
+    }
+}
+
+// ============================================================================
+// 6. SIMULATION LOOP (DAY/NIGHT, DYNAMIC EVENTS, PICKUPS & AI RIVAL RACE)
+// ============================================================================
+function updateSimulation(dt) {
+    gameState.elapsedTime += dt;
+    updateDayNightCycle(dt);
+
+    Object.keys(gameState.cooldowns).forEach(k => { if (gameState.cooldowns[k] > 0) gameState.cooldowns[k] = Math.max(0, gameState.cooldowns[k] - dt); });
+    if (gameState.portalCooldown > 0) gameState.portalCooldown = Math.max(0, gameState.portalCooldown - dt);
+    if (gameState.screenFlashAlpha > 0) gameState.screenFlashAlpha = Math.max(0, gameState.screenFlashAlpha - dt * 1.4);
+
+    if (gameState.eventTimer > 0) { gameState.eventTimer -= dt; if (gameState.eventTimer <= 0) gameState.activeEvent = null; }
+    gameState.eventCooldown -= dt;
+    if (gameState.eventCooldown <= 0) triggerRandomWorldEvent();
+
+    for (let i = gameState.eventVfxParticles.length - 1; i >= 0; i--) {
+        const vp = gameState.eventVfxParticles[i];
+        if (vp.kind === 'meteor') { vp.x += vp.vx * dt; vp.y += vp.vy * dt; if (vp.y > (getPlayerHero()?.y || 1000) + 500) gameState.eventVfxParticles.splice(i, 1); }
+        else if (vp.kind === 'foxfire') { vp.phase += dt * 3; vp.x += Math.cos(vp.phase) * 35 * dt; vp.y -= 22 * dt; }
+        else if (vp.kind === 'gold') { vp.x += vp.vx * dt; vp.y += vp.vy * dt; }
+    }
+
+    if (gameState.avatarForm.active) {
+        gameState.avatarForm.timer -= dt;
+        if (gameState.avatarForm.timer <= 0) { gameState.avatarForm.active = false; showToast('🔥', '신수 빙의 변신이 해제되었습니다.'); }
+    }
+
+    gameState.spawnCheckAcc += dt;
+    if (gameState.spawnCheckAcc >= 2.5) { gameState.spawnCheckAcc = 0; ensureHighDensityMonstersAroundHero(false); }
+
+    const gBonus = getGarrisonBonuses(), prog = getRealmProgression(), hero = getPlayerHero();
+    gameState.smithTickAcc += dt;
+    if (gameState.smithTickAcc >= 10 && gBonus.smithStonesPer10s > 0) { gameState.smithTickAcc = 0; gameState.soulStones += gBonus.smithStonesPer10s; }
+
+    for (let i = gameState.eventPickups.length - 1; i >= 0; i--) {
+        const pk = gameState.eventPickups[i];
+        pk.life -= dt;
+        if (pk.life <= 0) { gameState.eventPickups.splice(i, 1); continue; }
+        if (hero && Math.hypot(hero.x - pk.x, hero.y - pk.y) < 55) {
+            addPlayerMana(pk.mana); gameState.soulStones += pk.stones;
+            gainHeroExp(hero, 150); SoundFX.captureSuccess();
+            addFloatingText(pk.x, pk.y - 24, `${pk.icon} 획득! +${pk.mana}💎 ⚒️+${pk.stones}`, '#fde047');
+            gameState.eventPickups.splice(i, 1);
+        }
+    }
+
+    gameState.factions.forEach(f => {
+        const ti = BASE_TIERS[Math.min(BASE_TIERS.length - 1, f.base.tier - 1)];
+        f.mana += ti.income * (f.isPlayer ? prog.incomeMult : 1.1) * dt;
+        if (f.isPlayer && gBonus.mineManaPerSec > 0) f.mana += gBonus.mineManaPerSec * dt;
+
+        if (!f.isPlayer) {
+            if (ti.upgradeCost && f.mana >= ti.upgradeCost * 1.1 && f.base.tier < BASE_TIERS.length) {
+                f.mana -= ti.upgradeCost; f.base.tier++;
+                const nextBt = BASE_TIERS[f.base.tier - 1]; f.title = nextBt.realmTitle; f.base.maxHp = nextBt.maxHp; f.base.hp = nextBt.maxHp;
+            } else if (f.base.wallLevel === 0 && f.mana >= 320) { f.mana -= 220; f.base.wallLevel = 1; f.base.wallHp = 3500; }
+            else if (f.base.turrets.length < 3 && f.mana >= 300) { f.mana -= 180; const ang = (f.base.turrets.length * 2.1); f.base.turrets.push({ x: f.base.x + Math.cos(ang) * 95, y: f.base.y + Math.sin(ang) * 95 }); }
+        }
+        if (f.civ && f.civ.citizens) {
+            f.civ.citizens.forEach(c => {
+                const dx = c.tx - c.x, dy = c.ty - c.y, d = Math.hypot(dx, dy);
+                if (d < 6) { const a = Math.random() * 6.28, r = 45 + Math.random() * 110; c.tx = f.base.x + Math.cos(a) * r; c.ty = f.base.y + Math.sin(a) * r; }
+                else { c.x += (dx / d) * c.speed * dt; c.y += (dy / d) * c.speed * dt; c.walkPhase += dt * 9; }
+            });
+        }
+        f.base.attackTimer -= dt;
+        if (f.base.attackTimer <= 0) {
+            const target = (!f.isPlayer && !isHostileToPlayer(f))
+                ? gameState.wildMonsters.find(w => Math.hypot(w.x - f.base.x, w.y - f.base.y) < ti.towerRange)
+                : gameState.units.find(u => !areAllies(f.id, u.factionId) && (f.isPlayer ? isHostileToPlayer(getFaction(u.factionId)) : true) && Math.hypot(u.x - f.base.x, u.y - f.base.y) < ti.towerRange);
+            if (target) { f.base.attackTimer = 1.15; gameState.projectiles.push({ x: f.base.x, y: f.base.y - 20, target, tx: target.x, ty: target.y, speed: 460, damage: ti.towerAtk + f.base.turrets.length * 30, color: f.lightColor, attackerFactionId: f.id }); }
+        }
+    });
+
+    updateAutonomousAIRivalKings(dt, hero);
+
+    if (hero) {
+        let best = null, bd = 400;
+        gameState.wildMonsters.forEach(w => { const d = Math.hypot(w.x - hero.x, w.y - hero.y); if (d < bd) { bd = d; best = w; } });
+        gameState.autoAimTarget = best;
+
+        const rel = getActiveRelicBonuses(), moveSpd = hero.speed * (1 + rel.speedBonus) * (gameState.avatarForm.active ? 1.32 : 1.0);
+        if (hero.dashTimer > 0) {
+            hero.dashTimer -= dt; hero.x = clamp(hero.x + hero.dashVx * dt, 40, WORLD_WIDTH - 40); hero.y = clamp(hero.y + hero.dashVy * dt, 40, WORLD_HEIGHT - 40);
+        } else {
+            let dx = input.joyX, dy = input.joyY;
+            if (dx === 0 && dy === 0) {
+                if (input.keys['KeyW'] || input.keys['ArrowUp']) dy -= 1;
+                if (input.keys['KeyS'] || input.keys['ArrowDown']) dy += 1;
+                if (input.keys['KeyA'] || input.keys['ArrowLeft']) dx -= 1;
+                if (input.keys['KeyD'] || input.keys['ArrowRight']) dx += 1;
+                if (dx !== 0 || dy !== 0) { const l = Math.hypot(dx, dy); dx /= l; dy /= l; }
+            }
+            if (dx !== 0 || dy !== 0) {
+                exitSpyCamera(true);
+                hero.x = clamp(hero.x + dx * moveSpd * dt, 40, WORLD_WIDTH - 40);
+                hero.y = clamp(hero.y + dy * moveSpd * dt, 40, WORLD_HEIGHT - 40);
+                hero.walkPhase += dt * 10; hero.facingAngle = Math.atan2(dy, dx);
+            }
+        }
+        if (gameState.portalCooldown <= 0) {
+            const curCont = getContinentAt(hero.x, hero.y);
+            if (Math.hypot(hero.x - curCont.portalX, hero.y - curCont.portalY) < 62) { gameState.portalCooldown = 3.0; teleportToContinent(curCont.nextId); }
+            SECRET_SANCTUMS.forEach(sec => {
+                if (Math.hypot(hero.x - sec.x, hero.y - sec.y) < 55) { gameState.portalCooldown = 5.0; teleportToSecretSanctum(sec.id); }
+            });
+        }
+        if (gameState.spyCamFactionId) {
+            const st = getFaction(gameState.spyCamFactionId);
+            if (st) { camera.x += (st.base.x - camera.x) * Math.min(1, dt * 6); camera.y += (st.base.y - camera.y) * Math.min(1, dt * 6); }
+        } else {
+            camera.x += (hero.x - camera.x) * Math.min(1, dt * 7); camera.y += (hero.y - camera.y) * Math.min(1, dt * 7);
+        }
+        if (camera.shake > 0) { camera.x += (Math.random() - 0.5) * camera.shake * 2; camera.y += (Math.random() - 0.5) * camera.shake * 2; camera.shake = Math.max(0, camera.shake - dt * 32); }
+    }
+
+    gameState.wildMonsters.forEach(w => {
+        w.atkCooldown = Math.max(0, w.atkCooldown - dt); w.wanderTimer -= dt;
+        if (w.wanderTimer <= 0) { w.wanderTimer = 2 + Math.random() * 2.5; const a = Math.random() * 6.28, r = w.isFieldBoss ? 100 : (60 + Math.random() * 90); w.wx = w.homeX + Math.cos(a) * r; w.wy = w.homeY + Math.sin(a) * r; }
+        if (w.isFieldBoss && hero && Math.hypot(hero.x - w.x, hero.y - w.y) < 330) {
+            const d = Math.hypot(hero.x - w.x, hero.y - w.y);
+            if (d > w.range + 20) { w.x += ((hero.x - w.x) / d) * w.speed * dt; w.y += ((hero.y - w.y) / d) * w.speed * dt; w.walkPhase += dt * 8; w.facingAngle = Math.atan2(hero.y - w.y, hero.x - w.x); }
+            else if (w.atkCooldown <= 0) {
+                w.atkCooldown = w.atkSpeed;
+                const tank = gameState.units.find(u => u.factionId === 'player' && u.isTank && Math.hypot(u.x - w.x, u.y - w.y) < 135) || hero;
+                tank.hp = Math.max(1, tank.hp - Math.round(w.atk * (1 - (tank.damageReduction || 0))));
+                spawnRingEffect(w.x, w.y, '#ef4444', 95, 0.35);
+            }
+        } else if (w.wx) {
+            const dx = w.wx - w.x, dy = w.wy - w.y, d = Math.hypot(dx, dy);
+            if (d > 8) { w.x += (dx / d) * w.speed * 0.45 * dt; w.y += (dy / d) * w.speed * 0.45 * dt; w.walkPhase += dt * 6; w.facingAngle = Math.atan2(dy, dx); }
+        }
+    });
+
+    const myPets = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false);
+    const syn = getPartyMythSynergy(), rel = getActiveRelicBonuses();
+    myPets.forEach((m, idx) => {
+        m.atkCooldown = Math.max(0, m.atkCooldown - dt); if (m.slamCooldown > 0) m.slamCooldown = Math.max(0, m.slamCooldown - dt);
+        if ((m.isGuardianGolem || m.isGeneral) && m.hp < m.maxHp) m.hp = Math.min(m.maxHp, m.hp + m.maxHp * 0.05 * dt);
+        const threat = gameState.wildMonsters.find(w => Math.hypot(w.x - (hero ? hero.x : m.x), w.y - (hero ? hero.y : m.y)) < 360);
+        if (threat) {
+            const d = Math.hypot(threat.x - m.x, threat.y - m.y);
+            if (d > m.range + threat.radius) { m.x += ((threat.x - m.x) / d) * m.speed * dt; m.y += ((threat.y - m.y) / d) * m.speed * dt; m.walkPhase += dt * 10; m.facingAngle = Math.atan2(threat.y - m.y, threat.x - m.x); }
+            else if (m.atkCooldown <= 0) {
+                m.atkCooldown = m.atkSpeed;
+                const finalPetAtk = Math.round(m.atk * syn.atkMult * (1 + rel.atkBonus));
+                if (m.isGuardianGolem && m.slamCooldown <= 0) {
+                    m.slamCooldown = 3.0; spawnRingEffect(m.x, m.y, '#38bdf8', 120, 0.38); addFloatingText(m.x, m.y - 34, '💥 대지 분쇄!', '#38bdf8');
+                    gameState.wildMonsters.forEach(w => { if (Math.hypot(w.x - m.x, w.y - m.y) <= 120 + w.radius) { w.hp -= Math.round(finalPetAtk * 1.5); w.lastAttackerFactionId = 'player'; } });
+                } else { threat.hp -= finalPetAtk; threat.lastAttackerFactionId = 'player'; spawnHitParticles(threat.x, threat.y, m.color, 4); }
+            }
+        } else if (hero) {
+            const ang = m.isGuardianGolem ? hero.facingAngle + 0.25 : (idx / Math.max(1, myPets.length)) * 6.28 + gameState.elapsedTime * 0.5;
+            const distOffset = m.isGuardianGolem ? 56 : 70;
+            const fx = hero.x + Math.cos(ang) * distOffset, fy = hero.y + Math.sin(ang) * distOffset, d = Math.hypot(fx - m.x, fy - m.y);
+            if (d > 14) { m.x += ((fx - m.x) / d) * m.speed * dt; m.y += ((fy - m.y) / d) * m.speed * dt; m.walkPhase += dt * 8; m.facingAngle = Math.atan2(fy - m.y, fx - m.x); }
+        }
+    });
+
+    for (let i = gameState.wildMonsters.length - 1; i >= 0; i--) {
+        const w = gameState.wildMonsters[i];
+        if (w.hp <= 0) {
+            spawnHitParticles(w.x, w.y, w.color, w.isFieldBoss ? 24 : 12);
+            const cont = getContinentAt(w.x, w.y);
+            if (w.isMythicRaidBoss && gameState.activeMythicRaid) {
+                const p = getFaction('player');
+                if (p) { p.mana += gameState.activeMythicRaid.raidObj.rewardMana; gameState.soulStones += gameState.activeMythicRaid.raidObj.rewardStones; }
+                if (gameState.activeMythicRaid.olympusGodId) gameState.olympus.defeatedGods.push(gameState.activeMythicRaid.olympusGodId);
+                if (hero) { hero.x = gameState.activeMythicRaid.returnX; hero.y = gameState.activeMythicRaid.returnY; }
+                gameState.activeMythicRaid = null; SoundFX.conquer(); showToast('🏆', '올림푸스 가디언 토벌 대성공!');
+            }
+            if (w.lastAttackerFactionId === 'player') {
+                const p = getFaction('player');
+                const oceanMult = cont.id === 'c_ocean' ? 1.25 : 1.0;
+                const volcanoBonus = cont.id === 'c_volcano' ? 1.3 : 1.0;
+                const olympusExpMult = cont.id === 'c_olympus' ? 1.4 : 1.0;
+                const rewardMana = Math.round((w.isFieldBoss ? 750 : (w.isElite ? 105 : 45)) * cont.statMult * oceanMult);
+                const rewardStones = Math.round((w.isFieldBoss ? (15 * cont.tierNum) : (w.isElite ? (2 + cont.tierNum) : (Math.random() < 0.45 ? 1 : 0))) * volcanoBonus);
+                if (p) { p.mana += rewardMana; gameState.soulStones += rewardStones; }
+                gainHeroExp(hero, Math.round((w.isFieldBoss ? 550 : (w.isElite ? 130 : 58)) * Math.pow(cont.statMult, 0.65) * olympusExpMult));
+                addFloatingText(w.x, w.y - 20, `+${rewardMana.toLocaleString()}💎${rewardStones > 0 ? ` ⚒️+${rewardStones}` : ''}`, '#38bdf8');
+                if (w.isGeneral) setTimeout(() => spawnRegionalGeneral(cont), 35000);
+            }
+            gameState.wildMonsters.splice(i, 1);
+        }
+    }
+
+    for (let i = gameState.projectiles.length - 1; i >= 0; i--) {
+        const p = gameState.projectiles[i];
+        if (p.target && p.target.hp > 0) { p.tx = p.target.x; p.ty = p.target.y; }
+        const dx = p.tx - p.x, dy = p.ty - p.y, d = Math.hypot(dx, dy);
+        if (d < 16) {
+            if (p.isCaptureTalisman && p.target && p.target.hp > 0) executeCaptureAttempt(getFaction(p.attackerFactionId), p.target);
+            else if (p.target && p.target.hp > 0) { p.target.hp -= Math.round(p.damage * (1 - (p.target.damageReduction || 0))); if (p.target.isWild && p.attackerFactionId) p.target.lastAttackerFactionId = p.attackerFactionId; }
+            gameState.projectiles.splice(i, 1);
+        } else { p.x += (dx / d) * p.speed * dt; p.y += (dy / d) * p.speed * dt; }
+    }
+    for (let i = gameState.slashEffects.length - 1; i >= 0; i--) { gameState.slashEffects[i].life -= dt; if (gameState.slashEffects[i].life <= 0) gameState.slashEffects.splice(i, 1); }
+    for (let i = gameState.particles.length - 1; i >= 0; i--) { const pt = gameState.particles[i]; pt.life -= dt; if (pt.type === 'ring') pt.radius += (pt.maxRadius - pt.radius) * 8 * dt; else { pt.x += pt.vx * dt; pt.y += pt.vy * dt; } if (pt.life <= 0) gameState.particles.splice(i, 1); }
+    for (let i = gameState.floatingTexts.length - 1; i >= 0; i--) { const ft = gameState.floatingTexts[i]; ft.y -= 32 * dt; ft.life -= dt; if (ft.life <= 0) gameState.floatingTexts.splice(i, 1); }
+}
+
+function updateAutonomousAIRivalKings(dt, playerHero) {
+    gameState.factions.forEach(f => {
+        if (f.isPlayer) return;
+        const aiHero = gameState.units.find(u => u.factionId === f.id && u.isHero); if (!aiHero) return;
+        aiHero.atkCooldown = Math.max(0, aiHero.atkCooldown - dt); aiHero.captureCooldown = Math.max(0, (aiHero.captureCooldown || 0) - dt);
+        const cont = getContinentAt(f.base.x, f.base.y);
+        let targetEntity = null;
+        if (isHostileToPlayer(f) && playerHero && Math.hypot(playerHero.x - aiHero.x, playerHero.y - aiHero.y) < 420) targetEntity = playerHero;
+        else {
+            let bestWild = null, bestD = 750;
+            gameState.wildMonsters.forEach(w => { const d = Math.hypot(w.x - aiHero.x, w.y - aiHero.y); if (d < bestD && Math.hypot(w.x - f.base.x, w.y - f.base.y) < 1550) { bestD = d; bestWild = w; } });
+            targetEntity = bestWild;
+        }
+        if (targetEntity) {
+            const d = Math.hypot(targetEntity.x - aiHero.x, targetEntity.y - aiHero.y);
+            if (targetEntity.isWild && (targetEntity.hp / targetEntity.maxHp) <= 0.45 && d < 320 && aiHero.captureCooldown <= 0) {
+                aiHero.captureCooldown = 5.0;
+                gameState.projectiles.push({ x: aiHero.x, y: aiHero.y, target: targetEntity, tx: targetEntity.x, ty: targetEntity.y, speed: 600, color: '#34d399', isCaptureTalisman: true, attackerFactionId: f.id });
+            } else if (d > aiHero.range + (targetEntity.radius || 16)) {
+                aiHero.x += ((targetEntity.x - aiHero.x) / d) * aiHero.speed * dt; aiHero.y += ((targetEntity.y - aiHero.y) / d) * aiHero.speed * dt;
+                aiHero.walkPhase += dt * 9; aiHero.facingAngle = Math.atan2(targetEntity.y - aiHero.y, targetEntity.x - aiHero.x);
+            } else if (aiHero.atkCooldown <= 0) {
+                aiHero.atkCooldown = aiHero.atkSpeed; targetEntity.hp -= aiHero.atk; if (targetEntity.isWild) targetEntity.lastAttackerFactionId = f.id;
+            }
+        } else {
+            const dx = aiHero.patrolTx - aiHero.x, dy = aiHero.patrolTy - aiHero.y, d = Math.hypot(dx, dy);
+            if (d < 24) { const a = Math.random() * Math.PI * 2, r = 200 + Math.random() * 800; aiHero.patrolTx = clamp(f.base.x + Math.cos(a) * r, cont.x + 150, cont.x + cont.w - 150); aiHero.patrolTy = clamp(f.base.y + Math.sin(a) * r, cont.y + 150, cont.y + cont.h - 150); }
+            else { aiHero.x += (dx / d) * (aiHero.speed * 0.72) * dt; aiHero.y += (dy / d) * (aiHero.speed * 0.72) * dt; aiHero.walkPhase += dt * 7; aiHero.facingAngle = Math.atan2(dy, dx); }
+        }
+        const aiSquad = gameState.units.filter(u => u.factionId === f.id && !u.isHero);
+        aiSquad.forEach((pet, pIdx) => {
+            const fAng = (pIdx / Math.max(1, aiSquad.length)) * Math.PI * 2 + gameState.elapsedTime * 0.6;
+            const fx = aiHero.x + Math.cos(fAng) * 62, fy = aiHero.y + Math.sin(fAng) * 62, fd = Math.hypot(fx - pet.x, fy - pet.y);
+            if (fd > 14) { pet.x += ((fx - pet.x) / fd) * pet.speed * dt; pet.y += ((fy - pet.y) / fd) * pet.speed * dt; pet.walkPhase += dt * 8; }
+        });
+    });
+}
+
+// ============================================================================
+// 7. RENDER ENGINE WITH PORTALS, SECRET SANCTUMS, DAY/NIGHT & EVENT VFX
+// ============================================================================
+function render() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.imageSmoothingEnabled = false;
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.scale(camera.zoom, camera.zoom);
+    ctx.translate(-camera.x, -camera.y);
+
+    const vL = camera.x - (canvas.width / 2) / camera.zoom - 260, vR = camera.x + (canvas.width / 2) / camera.zoom + 260;
+    const vT = camera.y - (canvas.height / 2) / camera.zoom - 260, vB = camera.y + (canvas.height / 2) / camera.zoom + 260;
+
+    CONTINENTS.forEach(c => {
+        if (c.x + c.w < vL - 100 || c.x > vR + 100 || c.y + c.h < vT - 100 || c.y > vB + 100) return;
+        const tileTex = ArtSprites.tiles[c.id];
+        if (tileTex) {
+            for (let gx = Math.max(c.x, Math.floor(vL / 256) * 256); gx < Math.min(c.x + c.w, vR); gx += 256)
+                for (let gy = Math.max(c.y, Math.floor(vT / 256) * 256); gy < Math.min(c.y + c.h, vB); gy += 256) ctx.drawImage(tileTex, gx, gy, 256, 256);
+        }
+        ctx.strokeStyle = 'rgba(251, 191, 36, 0.55)'; ctx.lineWidth = 8; ctx.strokeRect(c.x + 4, c.y + 4, c.w - 8, c.h - 8);
+
+        const nextCont = CONTINENTS.find(nc => nc.id === c.nextId), pulse = 44 + Math.sin(gameState.elapsedTime * 5) * 6;
+        ctx.save();
+        ctx.fillStyle = 'rgba(56, 189, 248, 0.28)'; ctx.beginPath(); ctx.arc(c.portalX, c.portalY, pulse, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(c.portalX, c.portalY, pulse * 0.75, 0, Math.PI * 2); ctx.stroke();
+        ctx.font = '900 12px "Noto Sans KR"'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#0f172a'; ctx.fillText(`🌀 차원 관문 → ${nextCont ? nextCont.name.split(' (')[0] : '다음 대륙'}`, c.portalX + 1, c.portalY - pulse - 7);
+        ctx.fillStyle = '#7dd3fc'; ctx.fillText(`🌀 차원 관문 → ${nextCont ? nextCont.name.split(' (')[0] : '다음 대륙'}`, c.portalX, c.portalY - pulse - 8);
+        ctx.restore();
+    });
+
+    SECRET_SANCTUMS.forEach(sec => {
+        if (sec.x < vL - 120 || sec.x > vR + 120 || sec.y < vT - 120 || sec.y > vB + 120) return;
+        const pulse = 42 + Math.sin(gameState.elapsedTime * 6) * 6;
+        ctx.save();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)'; ctx.beginPath(); ctx.arc(sec.x, sec.y, pulse, 0, Math.PI * 2); ctx.fill();
+        ctx.strokeStyle = '#facc15'; ctx.lineWidth = 4; ctx.beginPath(); ctx.arc(sec.x, sec.y, pulse * 0.72, 0, Math.PI * 2); ctx.stroke();
+        ctx.font = '900 12px "Noto Sans KR"'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#0f172a'; ctx.fillText(`✨ ${sec.name}`, sec.x + 1, sec.y - pulse - 7);
+        ctx.fillStyle = '#fde047'; ctx.fillText(`✨ ${sec.name}`, sec.x, sec.y - pulse - 8);
+        ctx.restore();
+    });
+
+    gameState.decorations.forEach(dec => {
+        if (dec.x < vL || dec.x > vR || dec.y < vT || dec.y > vB) return;
+        ctx.save(); ctx.translate(dec.x, dec.y);
+        if (dec.propType === 'ruins') ctx.drawImage(ArtSprites.greekRuins, -60, -76);
+        else if (dec.propType === 'pine') ctx.drawImage(ArtSprites.treePine, -36, -78);
+        else ctx.drawImage(ArtSprites.treeGreen, -36, -78);
+        ctx.restore();
+    });
+
+    gameState.factions.forEach(f => {
+        if (f.base.x >= vL - 600 && f.base.x <= vR + 600 && f.base.y >= vT - 600 && f.base.y <= vB + 600) {
+            const b = f.base, civ = f.civ, isPlayerSide = getRootMaster(f).id === 'player', isHostile = isHostileToPlayer(f);
+            ctx.strokeStyle = isPlayerSide ? 'rgba(56, 189, 248, 0.5)' : (isHostile ? 'rgba(244, 63, 94, 0.65)' : 'rgba(250, 204, 21, 0.4)');
+            ctx.lineWidth = 2.5; ctx.setLineDash([8, 6]); ctx.beginPath(); ctx.arc(b.x, b.y, 195, 0, Math.PI * 2); ctx.stroke(); ctx.setLineDash([]);
+            if (b.wallHp > 0) {
+                ctx.save(); ctx.strokeStyle = '#64748b'; ctx.lineWidth = 8; ctx.beginPath();
+                for (let k = 0; k < 8; k++) { const a = (k / 8) * Math.PI * 2 + Math.PI / 8; const wx = b.x + Math.cos(a) * 150, wy = b.y + Math.sin(a) * 150 * 0.85; if (k === 0) ctx.moveTo(wx, wy); else ctx.lineTo(wx, wy); }
+                ctx.closePath(); ctx.stroke(); ctx.restore();
+            }
+            if (b.turrets) b.turrets.forEach(t => ctx.drawImage(ArtSprites.turretTower, t.x - 18, t.y - 44));
+            if (civ && civ.buildings) civ.buildings.forEach(bld => ctx.drawImage(bld.type === 'barracks' ? ArtSprites.manorBlue : ArtSprites.houseRed, b.x + bld.offsetX - 66, b.y + bld.offsetY - 104, 132, 120));
+            if (civ && civ.citizens) civ.citizens.forEach(c => { const spr = getCelHumanSprite('citizen', c.color, null, '#451a03', c.tx >= c.x ? 'right' : 'left', Math.floor(gameState.elapsedTime * 5 + c.walkPhase) % 2); ctx.drawImage(spr, Math.round(c.x - 18), Math.round(c.y - 36), 36, 40); });
+            ctx.drawImage(f.isPlayer ? ArtSprites.playerCastle : ArtSprites.castleGrand, b.x - 92, b.y - 156, 184, 176);
+
+            const cp = calculateFactionCP(f), gr = getNationGrade(cp);
+            ctx.font = 'bold 11px "Noto Sans KR"'; ctx.textAlign = 'center';
+            const tag = f.isPlayer ? ' [🏠 내 영지]' : (isPlayerSide ? ' [👑 속국]' : (gameState.allies.includes(f.id) ? ' [🤝동맹]' : (isHostile ? ' [⚔️적대]' : '')));
+            const title = `[${gr.grade}] ${f.name} (Lv.${b.tier})${tag}`;
+            ctx.fillStyle = '#1a1523'; ctx.fillText(title, b.x + 1, b.y + b.radius + 19);
+            ctx.fillStyle = isPlayerSide ? '#7dd3fc' : '#fef08a'; ctx.fillText(title, b.x, b.y + b.radius + 18);
+            drawHealthBar(ctx, b.x, b.y - 158, b.radius * 2.4, 6, b.hp / b.maxHp, f.color);
+        }
+    });
+
+    gameState.eventPickups.forEach(pk => {
+        const bob = Math.sin(gameState.elapsedTime * 6 + pk.id) * 5;
+        ctx.save();
+        ctx.fillStyle = 'rgba(250, 204, 21, 0.28)'; ctx.beginPath(); ctx.arc(pk.x, pk.y, 24, 0, Math.PI * 2); ctx.fill();
+        ctx.font = '24px serif'; ctx.textAlign = 'center'; ctx.fillText(pk.icon, pk.x, pk.y + 6 + bob);
+        ctx.font = '900 10px "Noto Sans KR"'; ctx.fillStyle = '#fde047'; ctx.fillText(pk.label, pk.x, pk.y - 20 + bob);
+        ctx.restore();
+    });
+
+    const player = getFaction('player'), hero = getPlayerHero();
+    gameState.wildMonsters.forEach(w => { if (w.x >= vL && w.x <= vR && w.y >= vT && w.y <= vB) drawCelMonster(ctx, w, null); });
+    [...gameState.units].sort((a, b) => a.y - b.y).forEach(u => {
+        if (u.x < vL || u.x > vR || u.y < vT || u.y > vB) return;
+        const f = getFaction(u.factionId);
+        if (u.isHero) drawHeroCharacter(ctx, u, f); else drawCelMonster(ctx, u, f);
+    });
+
+    if (hero && player) {
+        const targetObj = gameState.compassTarget || { x: player.base.x, y: player.base.y, label: '🏠 내 집' };
+        const dist = Math.hypot(targetObj.x - hero.x, targetObj.y - hero.y);
+        if (dist > 280) {
+            const ang = Math.atan2(targetObj.y - hero.y, targetObj.x - hero.x);
+            const ax = hero.x + Math.cos(ang) * 70, ay = hero.y + Math.sin(ang) * 70;
+            ctx.save(); ctx.translate(ax, ay); ctx.rotate(ang);
+            ctx.fillStyle = '#facc15'; ctx.strokeStyle = '#1a1523'; ctx.lineWidth = 2;
+            ctx.beginPath(); ctx.moveTo(14, 0); ctx.lineTo(-8, -9); ctx.lineTo(-4, 0); ctx.lineTo(-8, 9); ctx.closePath();
+            ctx.fill(); ctx.stroke(); ctx.restore();
+            ctx.font = '900 11px "Noto Sans KR"'; ctx.textAlign = 'center';
+            const lbl = `${targetObj.label} (${Math.round(dist / 10)}m)`;
+            ctx.fillStyle = '#1a1523'; ctx.fillText(lbl, ax + 1, ay - 13);
+            ctx.fillStyle = '#fef08a'; ctx.fillText(lbl, ax, ay - 14);
+        }
+    }
+
+    gameState.eventVfxParticles.forEach(vp => {
+        ctx.save();
+        if (vp.kind === 'meteor') {
+            const grad = ctx.createLinearGradient(vp.x, vp.y, vp.x - vp.vx * 0.25, vp.y - vp.vy * 0.25);
+            grad.addColorStop(0, '#ffffff'); grad.addColorStop(0.4, '#38bdf8'); grad.addColorStop(1, 'rgba(56,189,248,0)');
+            ctx.strokeStyle = grad; ctx.lineWidth = vp.size;
+            ctx.beginPath(); ctx.moveTo(vp.x, vp.y); ctx.lineTo(vp.x - vp.vx * 0.25, vp.y - vp.vy * 0.25); ctx.stroke();
+        } else if (vp.kind === 'foxfire') {
+            ctx.fillStyle = vp.color; ctx.shadowColor = vp.color; ctx.shadowBlur = 14;
+            ctx.beginPath(); ctx.arc(vp.x, vp.y, 6 + Math.sin(vp.phase) * 2, 0, Math.PI * 2); ctx.fill();
+        } else if (vp.kind === 'gold') {
+            ctx.fillStyle = '#fde047'; ctx.beginPath(); ctx.ellipse(vp.x, vp.y, 5, 3, gameState.elapsedTime * 4, 0, Math.PI * 2); ctx.fill();
+        }
+        ctx.restore();
+    });
+
+    gameState.slashEffects.forEach(s => { ctx.save(); ctx.globalAlpha = s.life / s.maxLife; ctx.strokeStyle = s.color; ctx.lineWidth = 10; ctx.beginPath(); ctx.arc(s.x, s.y, s.radius * 0.72, s.angle - 1.1, s.angle + 1.1); ctx.stroke(); ctx.restore(); });
+    gameState.projectiles.forEach(p => { ctx.fillStyle = p.color; ctx.beginPath(); ctx.arc(p.x, p.y, 6, 0, Math.PI * 2); ctx.fill(); });
+    gameState.particles.forEach(pt => {
+        ctx.save(); ctx.globalAlpha = Math.max(0, pt.life * 1.6);
+        if (pt.type === 'ring') { ctx.strokeStyle = pt.color; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.radius, 0, Math.PI * 2); ctx.stroke(); }
+        else { ctx.fillStyle = pt.color; ctx.beginPath(); ctx.arc(pt.x, pt.y, pt.size, 0, Math.PI * 2); ctx.fill(); }
+        ctx.restore();
+    });
+    gameState.floatingTexts.forEach(ft => { ctx.font = '900 13px "Noto Sans KR"'; ctx.textAlign = 'center'; ctx.fillStyle = '#1a1523'; ctx.fillText(ft.text, ft.x + 1, ft.y + 1); ctx.fillStyle = ft.color; ctx.fillText(ft.text, ft.x, ft.y); });
+
+    ctx.restore();
+
+    const phase = gameState.timeCycle.phase;
+    if (phase !== 'day') {
+        ctx.save();
+        if (phase === 'dawn') { ctx.fillStyle = 'rgba(251, 146, 60, 0.14)'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        else if (phase === 'dusk') { ctx.fillStyle = 'rgba(234, 88, 12, 0.22)'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
+        else if (phase === 'night') {
+            ctx.fillStyle = gameState.timeCycle.isBloodMoon ? 'rgba(88, 12, 28, 0.42)' : 'rgba(10, 18, 44, 0.46)';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+            ctx.globalCompositeOperation = 'lighter';
+            const glow = ctx.createRadialGradient(canvas.width / 2, canvas.height / 2, 18, canvas.width / 2, canvas.height / 2, 240);
+            glow.addColorStop(0, gameState.timeCycle.isBloodMoon ? 'rgba(244, 63, 94, 0.24)' : 'rgba(251, 191, 36, 0.22)');
+            glow.addColorStop(1, 'rgba(0, 0, 0, 0)');
+            ctx.fillStyle = glow; ctx.fillRect(0, 0, canvas.width, canvas.height);
+        }
+        ctx.restore();
+    }
+
+    if (gameState.screenFlashAlpha > 0) {
+        ctx.save(); ctx.globalAlpha = gameState.screenFlashAlpha; ctx.fillStyle = gameState.screenFlashColor; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.restore();
+    }
+
+    renderMinimap();
+}
+
+function drawCelMonster(ctx, m, ownerFaction) {
+    ctx.save(); ctx.translate(Math.round(m.x), Math.round(m.y));
+    const ang = m.facingAngle || 0;
+    const dir = Math.abs(Math.cos(ang)) > Math.abs(Math.sin(ang)) ? (Math.cos(ang) >= 0 ? 'right' : 'left') : (Math.sin(ang) >= 0 ? 'down' : 'up');
+    const frame = Math.floor(gameState.elapsedTime * 5 + m.walkPhase) % 2;
+
+    if (m.isHumanoidGod) {
+        const spr = getCelHumanSprite(m.godRoleType, m.godMainCol, m.godCapeCol, m.godHairCol, dir, frame);
+        ctx.drawImage(spr, -64, -124, 128, 144);
+        const topY = -126; ctx.font = '900 12px "Noto Sans KR"'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#1a1523'; ctx.fillText(m.name, 1, topY - 7); ctx.fillStyle = '#fde047'; ctx.fillText(m.name, 0, topY - 8);
+        drawHealthBar(ctx, 0, topY - 3, 96, 7, m.hp / m.maxHp, '#facc15'); ctx.restore(); return;
+    }
+
+    if (m.isGeneral || m.isElite) {
+        ctx.strokeStyle = m.isGeneral ? 'rgba(244, 63, 94, 0.85)' : 'rgba(250, 204, 21, 0.75)';
+        ctx.lineWidth = m.isGeneral ? 4 : 2.5;
+        ctx.beginPath(); ctx.ellipse(0, 8, m.isGeneral ? 54 : 26, m.isGeneral ? 21 : 10, 0, 0, Math.PI * 2); ctx.stroke();
+    }
+    let scale = m.isFieldBoss ? 2.15 : (m.isGeneral ? 1.45 : (m.isGuardianGolem ? 1.25 : (m.isElite ? 1.15 : (m.rarity === 'LR' ? 1.35 : 0.95))));
+    const drawSize = Math.round(96 * scale);
+    const spr = getCelMonsterSprite(m, dir, frame);
+    ctx.drawImage(spr, -drawSize / 2, -drawSize + 14, drawSize, drawSize);
+
+    const capThresh = gameState.timeCycle.phase === 'night' ? 0.72 : 0.58;
+    const topY = -drawSize + 10, capturable = m.isWild && (m.hp / m.maxHp) <= capThresh;
+    ctx.font = 'bold 11px "Noto Sans KR"'; ctx.textAlign = 'center';
+    const label = capturable ? `🔮 포획가능 · ${m.name}` : `[${m.potGrade || 'S'}] ${m.name}`;
+    ctx.fillStyle = '#1a1523'; ctx.fillText(label, 1, topY - 7);
+    ctx.fillStyle = capturable ? '#34d399' : (m.isGeneral ? '#fda4af' : (m.isElite ? '#fde047' : (ownerFaction ? ownerFaction.lightColor : '#ffffff')));
+    ctx.fillText(label, 0, topY - 8);
+    drawHealthBar(ctx, 0, topY - 3, Math.max(44, drawSize * 0.65), m.isFieldBoss ? 7 : 5, m.hp / m.maxHp, capturable ? '#10b981' : (m.isGeneral ? '#f43f5e' : (m.isGuardianGolem ? '#38bdf8' : '#f59e0b')));
+    ctx.restore();
+}
+
+function drawHeroCharacter(ctx, u, f) {
+    ctx.save(); ctx.translate(Math.round(u.x), Math.round(u.y));
+    const ang = u.facingAngle || Math.PI / 2;
+    const dir = Math.abs(Math.cos(ang)) > Math.abs(Math.sin(ang)) ? (Math.cos(ang) >= 0 ? 'right' : 'left') : (Math.sin(ang) >= 0 ? 'down' : 'up');
+    const frame = Math.floor(u.walkPhase * 0.8) % 2;
+
+    if (u.factionId === 'player' && gameState.avatarForm.active) {
+        ctx.strokeStyle = 'rgba(249, 115, 22, 0.85)'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(0, 8, 52, 20, 0, 0, Math.PI * 2); ctx.stroke();
+        const spr = getCelMonsterSprite({ typeId: 'avatar', spriteArch: gameState.avatarForm.spriteArch, color: gameState.avatarForm.color, subColor: gameState.avatarForm.subColor }, dir, frame);
+        ctx.drawImage(spr, -72, -124, 144, 144);
+        ctx.font = '900 12px "Noto Sans KR"'; ctx.textAlign = 'center';
+        ctx.fillStyle = '#f97316'; ctx.fillText(`🔥 [빙의] ${gameState.avatarForm.name} (${Math.ceil(gameState.avatarForm.timer)}s)`, 0, -130);
+        ctx.restore(); return;
+    }
+
+    const spr = getCelHumanSprite('king', u.color || '#3b82f6', u.capeColor || '#1d4ed8', u.factionId === 'player' ? '#5c3a21' : '#facc15', dir, frame);
+    ctx.drawImage(spr, -32, -62, 64, 72);
+    ctx.font = 'bold 11px "Noto Sans KR"'; ctx.textAlign = 'center';
+    const nameStr = `👑 ${u.name} (Lv.${u.level || 1})`;
+    ctx.fillStyle = '#1a1523'; ctx.fillText(nameStr, 1, -67);
+    ctx.fillStyle = f ? f.lightColor : '#ffffff'; ctx.fillText(nameStr, 0, -68);
+    drawHealthBar(ctx, 0, -61, 44, 5, u.hp / u.maxHp, '#22c55e');
+    ctx.restore();
+}
+
+function drawHealthBar(ctx, cx, y, w, h, ratio, color) {
+    ctx.fillStyle = '#1a1523'; ctx.fillRect(cx - w / 2 - 1, y - 1, w + 2, h + 2);
+    ctx.fillStyle = color; ctx.fillRect(cx - w / 2, y, w * clamp(ratio, 0, 1), h);
+}
+function renderMinimap() {
+    const mw = miniCanvas.width, mh = miniCanvas.height;
+    miniCtx.clearRect(0, 0, mw, mh);
+    CONTINENTS.forEach(c => { miniCtx.fillStyle = c.bg; miniCtx.fillRect((c.x / WORLD_WIDTH) * mw, (c.y / WORLD_HEIGHT) * mh, (c.w / WORLD_WIDTH) * mw, (c.h / WORLD_HEIGHT) * mh); });
+    SECRET_SANCTUMS.forEach(s => { miniCtx.fillStyle = '#fde047'; miniCtx.beginPath(); miniCtx.arc((s.x / WORLD_WIDTH) * mw, (s.y / WORLD_HEIGHT) * mh, 3.2, 0, Math.PI * 2); miniCtx.fill(); });
+    gameState.factions.forEach(f => { miniCtx.fillStyle = f.isPlayer ? '#38bdf8' : f.color; miniCtx.beginPath(); miniCtx.arc((f.base.x / WORLD_WIDTH) * mw, (f.base.y / WORLD_HEIGHT) * mh, f.isPlayer ? 4.2 : 2.3, 0, Math.PI * 2); miniCtx.fill(); });
+    gameState.wildMonsters.filter(w => w.isGeneral).forEach(b => { miniCtx.fillStyle = '#f43f5e'; miniCtx.fillRect((b.x / WORLD_WIDTH) * mw - 2.5, (b.y / WORLD_HEIGHT) * mh - 2.5, 5, 5); });
+    const h = getPlayerHero();
+    if (h) { miniCtx.strokeStyle = '#ffffff'; miniCtx.lineWidth = 1.5; miniCtx.strokeRect((h.x / WORLD_WIDTH) * mw - 4, (h.y / WORLD_HEIGHT) * mh - 3, 8, 6); }
+}
+
+// ============================================================================
+// 8. INPUTS, HUD UPDATES & BOOTSTRAP
+// ============================================================================
+const joyZone = document.getElementById('joystickZone'), joyKnob = document.getElementById('joystickKnob');
+joyZone.addEventListener('touchstart', e => { e.preventDefault(); const t = e.changedTouches[0]; input.joyTouchId = t.identifier; updateJoystick(t.clientX, t.clientY); }, { passive: false });
+joyZone.addEventListener('touchmove', e => { e.preventDefault(); for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === input.joyTouchId) updateJoystick(e.changedTouches[i].clientX, e.changedTouches[i].clientY); }, { passive: false });
+function resetJoystick(e) { for (let i = 0; i < e.changedTouches.length; i++) if (e.changedTouches[i].identifier === input.joyTouchId) { input.joyTouchId = null; input.joyX = 0; input.joyY = 0; joyKnob.style.transform = 'translate(0px,0px)'; } }
+joyZone.addEventListener('touchend', resetJoystick); joyZone.addEventListener('touchcancel', resetJoystick);
+function updateJoystick(cx, cy) {
+    const r = joyZone.getBoundingClientRect(), mx = r.left + r.width / 2, my = r.top + r.height / 2, maxR = r.width * 0.36;
+    let dx = cx - mx, dy = cy - my, d = Math.hypot(dx, dy); if (d > maxR) { dx = (dx / d) * maxR; dy = (dy / d) * maxR; }
+    joyKnob.style.transform = `translate(${dx}px,${dy}px)`; input.joyX = dx / maxR; input.joyY = dy / maxR;
+}
+canvas.addEventListener('mousedown', e => { if (!gameState.started) return; if (e.button === 0) triggerPrimaryAttack(); else if (e.button === 2) triggerWhirlwindSkill(); });
+canvas.addEventListener('contextmenu', e => e.preventDefault());
+window.addEventListener('keydown', e => {
+    if (document.activeElement.tagName === 'INPUT') return;
+    input.keys[e.code] = true;
+    if (!gameState.started) return;
+    if (e.code === 'KeyJ') triggerPrimaryAttack(); else if (e.code === 'KeyK') triggerWhirlwindSkill();
+    else if (e.code === 'Space') { e.preventDefault(); triggerDash(); } else if (e.code === 'KeyC') triggerCaptureThrow();
+    else if (e.code === 'KeyR') triggerAvatarTransform(); else if (e.code === 'KeyB') teleportHome();
+    else if (e.code === 'Tab') { e.preventDefault(); toggleHudCollapse(); }
+    else if (e.code === 'KeyH') { e.preventDefault(); toggleQuickMenuBar(); }
+});
+window.addEventListener('keyup', e => { input.keys[e.code] = false; });
+
+function toggleSquadStance() { gameState.squadStance = gameState.squadStance === 'follow' ? 'charge' : 'follow'; document.getElementById('btnStanceLabel').textContent = gameState.squadStance === 'follow' ? '호위' : '돌격'; }
+function upgradePlayerBase() {
+    const p = getFaction('player'), cur = BASE_TIERS[Math.min(BASE_TIERS.length - 1, p.base.tier - 1)];
+    if (!cur.upgradeCost || p.mana < cur.upgradeCost) { showToast('💎', '영혼석이 부족합니다!'); return; }
+    p.mana -= cur.upgradeCost; p.base.tier++;
+    const nextBt = BASE_TIERS[p.base.tier - 1]; p.title = nextBt.realmTitle; p.base.maxHp = nextBt.maxHp; p.base.hp = nextBt.maxHp;
+    SoundFX.captureSuccess(); showToast('🏰', `[${nextBt.realmTitle} Lv.${p.base.tier}] 성채 증축 완료!`); updateHUD();
+}
+
+function updateHUD() {
+    const p = getFaction('player'), h = getPlayerHero(); if (!p) return;
+    const ti = BASE_TIERS[Math.min(BASE_TIERS.length - 1, p.base.tier - 1)], prog = getRealmProgression(), cp = calculateFactionCP(p), gr = getNationGrade(cp);
+    const activeSq = gameState.units.filter(u => u.factionId === 'player' && !u.isHero && u.deployed !== false);
+    const curCont = h ? getContinentAt(h.x, h.y) : CONTINENTS[0], syn = getPartyMythSynergy();
+
+    document.getElementById('hudPlayerName').textContent = p.name;
+    document.getElementById('hudRealmTitle').textContent = `${prog.stageName} Lv.${p.base.tier}`;
+    document.getElementById('hudPlayerRank').textContent = `[${gr.grade} · ${cp.toLocaleString()} CP]`;
+    document.getElementById('hudMana').textContent = Math.floor(p.mana).toLocaleString();
+    document.getElementById('hudSoulStone').textContent = gameState.soulStones.toLocaleString();
+    document.getElementById('hudAvatarGauge').textContent = `${Math.floor(gameState.avatarForm.gauge)}%`;
+    document.getElementById('hudPop').textContent = `${activeSq.length}/4`;
+    document.getElementById('hudBiomeName').textContent = curCont.name.split(' (')[0];
+    document.getElementById('talentPointBadge').textContent = `(+${gameState.talents.points})`;
+
+    if (!gameState.activeEvent && curCont) {
+        const ticker = document.getElementById('hudLiveTicker');
+        if (ticker) ticker.textContent = `${curCont.realmBuffLabel} · [🦉 아테나 팁]을 눌러 성장 전략을 확인하세요!`;
+    }
+
+    const btnAvatar = document.getElementById('btnAvatar');
+    if (btnAvatar) btnAvatar.classList.toggle('avatar-ready', gameState.avatarForm.gauge >= 100);
+
+    if (h) {
+        document.getElementById('hudHeroLv').textContent = `Lv.${h.level}`;
+        document.getElementById('hudHeroHpBar').style.width = `${(h.hp / h.maxHp) * 100}%`;
+        document.getElementById('hudHeroExpBar').style.width = `${Math.min(100, (h.exp / h.maxExp) * 100)}%`;
+        const homeDist = Math.round(Math.hypot(p.base.x - h.x, p.base.y - h.y) / 10);
+        document.getElementById('hudCompassStatus').textContent = homeDist <= 28 ? '🏠 영지 내부' : `🏠 ${homeDist}m`;
+    }
+
+    const nearBoss = h ? gameState.wildMonsters.find(w => w.isFieldBoss && Math.hypot(w.x - h.x, w.y - h.y) < 520) : null;
+    const bossHud = document.getElementById('bossHudBar');
+    if (nearBoss && bossHud) {
+        bossHud.classList.remove('hidden');
+        document.getElementById('bossHudName').textContent = nearBoss.name;
+        document.getElementById('bossHudHpText').textContent = `${Math.max(0, Math.round(nearBoss.hp)).toLocaleString()} / ${nearBoss.maxHp.toLocaleString()}`;
+        document.getElementById('bossHudFill').style.width = `${Math.max(0, (nearBoss.hp / nearBoss.maxHp) * 100)}%`;
+    } else if (bossHud) bossHud.classList.add('hidden');
+
+    document.getElementById('cd-primary').style.height = `${(gameState.cooldowns.primary / 0.28) * 100}%`;
+    document.getElementById('cd-whirlwind').style.height = `${(gameState.cooldowns.whirlwind / 2.0) * 100}%`;
+    document.getElementById('cd-dash').style.height = `${(gameState.cooldowns.dash / 1.2) * 100}%`;
+    document.getElementById('cd-capture').style.height = `${(gameState.cooldowns.capture / 0.72) * 100}%`;
+    document.getElementById('upgradeCostLabel').textContent = ti.upgradeCost ? `${ti.upgradeCost}💎` : 'MAX';
+
+    // 8대 차원 포탈 & 신화 사연 리스트 렌더링
+    const portalList = document.getElementById('portalRealmsList');
+    if (portalList) {
+        const contCards = CONTINENTS.map(c => {
+            const isHere = curCont.id === c.id, ready = cp >= c.recCP * 0.8;
+            return `<div class="p-3 rounded-2xl bg-slate-900/95 border ${isHere ? 'border-emerald-400' : 'border-cyan-500/40'} space-y-1.5"><div class="flex items-center justify-between gap-2"><div class="font-black text-amber-200">${c.name} <span class="text-cyan-300 text-[10px]">[${c.lvRange}]</span></div><button onclick="teleportToContinent('${c.id}')" class="px-3 py-1.5 rounded-xl bg-sky-600 text-white font-black text-[10.5px] shrink-0">${isHere ? '📍 현재영지' : '🌀 포탈 도약'}</button></div><p class="text-[11px] text-slate-300 leading-relaxed">${c.loreStory}</p><div class="flex flex-wrap items-center justify-between gap-1 text-[10px] pt-0.5 border-t border-slate-800"><span class="text-emerald-300 font-bold">${c.realmBuffLabel}</span><span>권장: <b class="${ready ? 'text-emerald-400' : 'text-rose-400'}">${c.recCP.toLocaleString()} CP</b></span></div></div>`;
+        }).join('');
+        const secCards = SECRET_SANCTUMS.map(s => {
+            const ready = cp >= s.recCP * 0.8;
+            return `<div class="p-3 rounded-2xl bg-indigo-950/70 border border-yellow-400/60 space-y-1.5"><div class="flex items-center justify-between gap-2"><div class="font-black text-yellow-300">${s.name} <span class="text-pink-300 text-[10px]">[${s.lvRange}]</span></div><button onclick="teleportToSecretSanctum('${s.id}')" class="px-3 py-1.5 rounded-xl bg-amber-500 text-slate-950 font-black text-[10.5px] shrink-0">✨ 비경 입장</button></div><p class="text-[11px] text-slate-200 leading-relaxed">${s.loreStory}</p><div class="flex flex-wrap items-center justify-between gap-1 text-[10px] pt-0.5 border-t border-indigo-800"><span class="text-amber-200 font-bold">${s.realmBuffLabel}</span><span>권장: <b class="${ready ? 'text-emerald-400' : 'text-rose-400'}">${s.recCP.toLocaleString()} CP</b></span></div></div>`;
+        }).join('');
+        portalList.innerHTML = contCards + secCards;
+    }
+
+    const rankPane = document.getElementById('rankPane-ranking');
+    if (rankPane) {
+        const ranked = [...gameState.factions].map(f => ({ f, cp: calculateFactionCP(f) })).sort((a, b) => b.cp - a.cp);
+        rankPane.innerHTML = ranked.map(({ f, cp: fcp }, idx) => {
+            const cont = CONTINENTS.find(c => c.id === f.continentId), fgr = getNationGrade(fcp);
+            return `<div class="p-2 rounded-xl bg-slate-900 border ${f.isPlayer ? 'border-sky-400' : 'border-slate-800'} flex items-center justify-between gap-2"><div class="min-w-0"><div class="font-bold text-white truncate"><span class="text-amber-300 font-black mr-1">${idx + 1}위</span>[${fgr.grade}] ${f.name} ${f.isPlayer ? '<span class="text-sky-400">(나)</span>' : ''}</div><div class="text-[10px] text-slate-400">${cont ? cont.name.split(' (')[0] : ''} · <b>${fcp.toLocaleString()} CP</b></div></div><button onclick="setCompassTarget(${f.base.x},${f.base.y},'${f.name}')" class="px-2 py-1 rounded bg-amber-600 text-slate-950 font-black text-[10px] shrink-0">🧭 추적</button></div>`;
+        }).join('');
+    }
+    const genPane = document.getElementById('rankPane-generals');
+    if (genPane) {
+        genPane.innerHTML = CONTINENTS.map(c => {
+            const aliveGen = gameState.wildMonsters.find(w => w.isGeneral && w.continentId === c.id);
+            return `<div class="p-2.5 rounded-xl bg-slate-900 border border-rose-500/40 flex items-center justify-between gap-2"><div><div class="font-black text-rose-300">👑 ${c.genName} <span class="text-[10px] text-amber-300">[${c.genMyth}]</span></div><div class="text-[10px] text-emerald-300">영입 권능: ${c.genBuff}</div><div class="text-[10px] text-slate-400">${c.name.split(' (')[0]} · ${aliveGen ? '<b class="text-emerald-400">필드 순찰 중</b>' : '영입됨/리스폰 대기'}</div></div>${aliveGen ? `<button onclick="setCompassTarget(${aliveGen.x},${aliveGen.y},'${c.genName}')" class="px-2.5 py-1.5 rounded-lg bg-rose-600 text-white font-black text-[10px] shrink-0">🧭 추적</button>` : ''}</div>`;
+        }).join('');
+    }
+
+    const trBox = document.getElementById('talentRelicContent');
+    if (trBox) {
+        const wMana = 150 + gameState.gear.weaponLv * 120, wStone = 3 + Math.floor(gameState.gear.weaponLv * 1.5);
+        const aMana = 140 + gameState.gear.armorLv * 110, aStone = 3 + Math.floor(gameState.gear.armorLv * 1.5);
+        trBox.innerHTML = `
+            <div class="p-3 rounded-2xl bg-slate-900 border border-purple-400/50 space-y-2">
+                <div class="font-black text-purple-300">👑 왕의 3대 특성 트리 (잔여 포인트: ${gameState.talents.points})</div>
+                <div class="grid grid-cols-3 gap-1.5 text-center">
+                    <button onclick="investKingTalent('way_kingship')" class="p-2 rounded-xl bg-slate-950 border border-amber-400/60"><div class="font-black text-amber-300">👑 왕도 Lv.${gameState.talents.way_kingship}</div><div class="text-[9.5px] text-slate-300 mt-0.5">수입+12% · 체력+12%</div></button>
+                    <button onclick="investKingTalent('way_hegemony')" class="p-2 rounded-xl bg-slate-950 border border-rose-400/60"><div class="font-black text-rose-300">⚔️ 패도 Lv.${gameState.talents.way_hegemony}</div><div class="text-[9.5px] text-slate-300 mt-0.5">군주 공격력 +12%</div></button>
+                    <button onclick="investKingTalent('way_oracle')" class="p-2 rounded-xl bg-slate-950 border border-emerald-400/60"><div class="font-black text-emerald-300">🔮 신탁 Lv.${gameState.talents.way_oracle}</div><div class="text-[9.5px] text-slate-300 mt-0.5">펫 스탯+12% · 빙의+2s</div></button>
+                </div>
+            </div>
+            <div class="p-3 rounded-2xl bg-slate-900 border border-pink-400/50 space-y-2">
+                <div class="font-black text-pink-300">🧿 신화 부적 덱 빌딩 (장착 ${gameState.equippedRelics.length}/3칸)</div>
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5">
+                    ${gameState.ownedRelics.map(rid => {
+                        const rel = MYTHIC_RELICS.find(x => x.id === rid); if (!rel) return '';
+                        const eq = gameState.equippedRelics.includes(rid);
+                        return `<button onclick="toggleEquipRelic('${rid}')" class="p-2 rounded-xl border ${eq ? 'border-amber-400 bg-amber-950/40' : 'border-slate-700 bg-slate-950'} text-left flex justify-between items-center"><div><div class="font-bold text-white">${rel.name}</div><div class="text-[9.5px] text-slate-400">${rel.desc}</div></div><span class="px-1.5 py-0.5 rounded text-[9px] font-black ${eq ? 'bg-amber-400 text-slate-950' : 'bg-slate-800 text-slate-300'}">${eq ? '장착중' : '장착'}</span></button>`;
+                    }).join('')}
+                </div>
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+                <button onclick="upgradeHeroGear('weapon')" class="p-2.5 rounded-xl bg-slate-900 border border-blue-400/50 text-left"><div class="font-black text-blue-300">⚔️ 신기 무기 +${gameState.gear.weaponLv}강</div><div class="text-[9.5px] text-slate-300">${wMana}💎 · ⚒️${wStone}개</div></button>
+                <button onclick="upgradeHeroGear('armor')" class="p-2.5 rounded-xl bg-slate-900 border border-emerald-400/50 text-left"><div class="font-black text-emerald-300">🛡️ 왕실 갑주 +${gameState.gear.armorLv}강</div><div class="text-[9.5px] text-slate-300">${aMana}💎 · ⚒️${aStone}개</div></button>
+            </div>
+        `;
+    }
+
+    const d100Box = document.getElementById('dungeon100Content');
+    if (d100Box) {
+        const fl = gameState.dungeonFloor, reqCP = Math.round(2500 * Math.pow(1.12, fl - 1));
+        d100Box.innerHTML = `<div class="p-4 rounded-2xl bg-slate-900 border border-rose-500/60 text-center space-y-2"><div class="text-xs font-bold text-rose-300">현재 도전 층수</div><div class="text-3xl font-black text-amber-300">제 ${fl} 층 / 100층</div><div class="text-xs text-slate-300">권장 전투력: <b class="text-cyan-300">${reqCP.toLocaleString()} CP</b> (내 전투력: <b>${cp.toLocaleString()} CP</b>)</div><button onclick="challengeDungeon100Floor()" class="w-full py-3 rounded-xl bg-gradient-to-r from-rose-600 to-amber-600 text-white font-black text-sm mt-2">⚔️ ${fl}층 수호자 도전하기</button></div>`;
+    }
+
+    document.getElementById('partySynergyBanner').innerHTML = `<div class="font-black text-amber-300">✨ 현재 파티 신화 시너지: ${syn.name}</div><div class="text-[10px] text-slate-300 mt-0.5">${syn.desc}</div>`;
+    document.getElementById('totalOwnedBadge').textContent = activeSq.length + gameState.garrisonMonsters.length;
+    document.getElementById('codexProgressBadge').textContent = `${gameState.unlockedSpecies.length}/${MONSTER_TYPES.length + 6}`;
+
+    document.getElementById('activeSquadGrid').innerHTML = activeSq.map(u => {
+        const sprUrl = getCelMonsterSprite(u, 'right', 0).toDataURL(), star = u.star || 1, tpl = MONSTER_TYPES.find(m => m.id === u.typeId);
+        const evoButtons = (star === 4 && tpl && !u.evolvedBranch)
+            ? `<div class="flex gap-1"><button onclick="evolveActiveMonster(${u.id},'A')" class="px-1.5 py-0.5 rounded bg-rose-600 text-white font-black text-[9px]">🔥극딜진화</button><button onclick="evolveActiveMonster(${u.id},'B')" class="px-1.5 py-0.5 rounded bg-sky-600 text-white font-black text-[9px]">🛡️수호진화</button></div>`
+            : `<button onclick="evolveActiveMonster(${u.id},'A')" class="px-2 py-0.5 rounded bg-amber-500 text-slate-950 font-black text-[9.5px]">⭐ 초월(${200 * star}💎·⚒️${5 * star})</button>`;
+        return `<div class="p-2 rounded-xl bg-slate-950 border ${u.isGeneral ? 'border-rose-400' : 'border-emerald-500/40'} flex items-center justify-between gap-1.5"><img src="${sprUrl}" class="w-10 h-10 object-contain"><div class="flex-1 min-w-0"><div class="font-bold text-white truncate">[${u.potGrade || 'S'}] ${u.name} <span class="text-yellow-300">★${star}</span></div><div class="text-[9.5px] text-slate-400">${u.myth || ''} · ATK ${u.atk.toLocaleString()}</div></div><div class="flex flex-col gap-1 shrink-0">${evoButtons}<button onclick="sendUnitToVirtualGarrison(${u.id})" class="px-2 py-0.5 rounded bg-slate-700 text-cyan-200 font-bold text-[9.5px]">🏰 보관</button></div></div>`;
+    }).join('') || '<div class="col-span-2 text-center text-slate-400 py-2">출격 중인 펫이 없습니다.</div>';
+
+    document.getElementById('virtualGarrisonGrid').innerHTML = gameState.garrisonMonsters.map(g => {
+        const sprUrl = getCelMonsterSprite({ typeId: g.typeId, spriteArch: g.spriteArch || 'golem', color: '#64748b', subColor: '#38bdf8' }, 'right', 0).toDataURL();
+        return `<div class="p-2 rounded-xl bg-slate-950 border border-slate-800 flex items-center gap-2"><img src="${sprUrl}" class="w-10 h-10 object-contain"><div class="flex-1 min-w-0"><div class="font-bold text-white truncate">${g.name}</div><select onchange="changeGarrisonRole(${g.id}, this.value)" class="mt-1 bg-slate-900 border border-slate-700 rounded px-1 py-0.5 text-cyan-200 text-[10px]">${GARRISON_ROLES.map(r => `<option value="${r.id}" ${g.role === r.id ? 'selected' : ''}>${r.name}</option>`).join('')}</select></div><button onclick="deployFromVirtualGarrison(${g.id})" class="px-2 py-1 rounded bg-emerald-600 text-white font-black text-[10px]">⚔️ 출격</button></div>`;
+    }).join('') || '<div class="col-span-2 text-center text-slate-400 py-3">성안 보관소가 비어 있습니다.</div>';
+
+    document.getElementById('collectionCodexGrid').innerHTML = MONSTER_TYPES.map(m => {
+        const unlocked = gameState.unlockedSpecies.includes(m.id), sprUrl = getCelMonsterSprite(m, 'right', 0).toDataURL();
+        return `<div class="p-2 rounded-xl border ${unlocked ? 'border-amber-400/60 bg-slate-900' : 'border-slate-800 bg-slate-950/60 opacity-65'} flex flex-col items-center text-center"><div class="text-[8.5px] font-bold text-cyan-300">${m.myth}</div><img src="${sprUrl}" class="w-12 h-12 object-contain"><div class="font-black text-[11px] text-amber-200 mt-1 truncate w-full">[${m.rarity}] ${m.name}</div><div class="text-[9px] text-slate-400 line-clamp-1">${m.desc}</div></div>`;
+    }).join('');
+
+    document.getElementById('diplomacyList').innerHTML = gameState.factions.filter(f => !f.isPlayer).map(f => {
+        const isVassal = getRootMaster(f).id === 'player', isAlly = gameState.allies.includes(f.id), isWar = isHostileToPlayer(f), spy = gameState.spies.find(s => s.factionId === f.id);
+        const tag = isVassal ? `<span class="text-purple-300 font-bold text-[10px]">👑 속국</span>`
+            : (isAlly ? `<div class="flex gap-1"><button onclick="breakAllianceWithFaction('${f.id}',false)" class="px-1.5 py-0.5 rounded bg-slate-700 text-amber-200 text-[10px]">💔 해제</button><button onclick="breakAllianceWithFaction('${f.id}',true)" class="px-1.5 py-0.5 rounded bg-rose-800 text-white font-bold text-[10px]">⚔️ 배신</button></div>`
+            : (isWar ? `<span class="text-rose-400 font-bold text-[10px]">⚔️ 전쟁중</span>`
+            : `<div class="flex gap-1"><button onclick="formAllianceWithFaction('${f.id}')" class="px-1.5 py-0.5 rounded bg-sky-700 text-white text-[10px]">🤝 동맹</button><button onclick="declareWarWithFaction('${f.id}')" class="px-1.5 py-0.5 rounded bg-rose-800 text-white text-[10px]">⚔️ 개전</button></div>`));
+        const spyRow = spy ? `<div class="flex gap-1 mt-1"><button onclick="enterSpyCamera('${f.id}')" class="px-2 py-0.5 rounded bg-indigo-600 text-white text-[10px]">👁️ 시점보기</button><button onclick="executeSpySabotage('${f.id}','steal')" class="px-2 py-0.5 rounded bg-emerald-700 text-white text-[10px]">💰 절도</button><button onclick="executeSpySabotage('${f.id}','gate')" class="px-2 py-0.5 rounded bg-rose-700 text-white text-[10px]">🐎 성문파괴</button></div>`
+            : `<button onclick="dispatchSpyToFaction('${f.id}')" class="mt-1 px-2 py-0.5 rounded bg-indigo-700 text-white text-[10px]">🕵️ 첩자파견(150💎)</button>`;
+        return `<div class="p-1.5 rounded bg-slate-900 border border-slate-800"><div class="flex justify-between items-center"><b class="text-slate-100">${f.name}</b>${tag}</div>${spyRow}</div>`;
+    }).join('');
+
+    const r = gameState.royal;
+    document.getElementById('royalFamilyStatus').innerHTML = `<div>배우자: <b class="text-pink-300">${r.spouseName || '미혼'}</b></div><div class="text-[10px] text-emerald-300">${r.spouseBuffDesc || '혼인 시 영구 동맹 & 권능 획득'}</div>`;
+    document.getElementById('royalMarriageOptions').innerHTML = !r.spouseName ? gameState.factions.filter(f => !f.isPlayer).slice(0, 6).map(f => `<div class="p-1.5 rounded bg-slate-900 border border-slate-800 flex justify-between items-center"><span>[${f.name}] ${f.royalChild}</span><button onclick="proposeRoyalMarriage('${f.id}')" class="px-2 py-0.5 rounded bg-pink-600 text-white text-[10px]">💍 청혼(350💎)</button></div>`).join('') : '<div class="text-emerald-300 text-center py-2">왕실 성혼이 완료되었습니다!</div>';
+
+    document.getElementById('olympusGodsList').innerHTML = OLYMPUS_GODS.map(g => `<div class="p-2 rounded-xl bg-slate-900 border border-yellow-500/40 flex justify-between items-center gap-2"><div><b class="text-yellow-200">${g.name}</b><div class="text-[10px] text-slate-300">${g.desc} (권장 ${g.recCP.toLocaleString()} CP)</div></div><button onclick="challengeOlympusGod('${g.id}')" class="px-2.5 py-1.5 rounded-lg bg-amber-500 text-slate-950 font-black text-[10px] shrink-0">⚡ 도전</button></div>`).join('');
+}
+
+function spawnHitParticles(x, y, c, n) { for (let i = 0; i < n; i++) { const a = Math.random() * 6.28, s = 40 + Math.random() * 90; gameState.particles.push({ type: 'dot', x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, color: c, size: 3, life: 0.35 }); } }
+function spawnRingEffect(x, y, c, r, l = 0.4) { gameState.particles.push({ type: 'ring', x, y, radius: 10, maxRadius: r, color: c, life: l }); }
+function addFloatingText(x, y, t, c) { gameState.floatingTexts.push({ x, y, text: t, color: c, life: 1.3 }); }
+let toastTimer = null;
+function showToast(icon, text) {
+    const el = document.getElementById('toastBanner');
+    document.getElementById('toastIcon').textContent = icon; document.getElementById('toastText').textContent = text;
+    el.classList.remove('opacity-0', '-translate-y-3'); el.classList.add('opacity-100', 'translate-y-0');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => { el.classList.add('opacity-0', '-translate-y-3'); el.classList.remove('opacity-100', 'translate-y-0'); }, 3200);
+}
+function clamp(v, min, max) { return Math.max(min, Math.min(max, v)); }
+
+function saveGameState() {
+    try {
+        const p = getFaction('player'), h = getPlayerHero(); if (!p || !h) return;
+        localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify({
+            allies: gameState.allies, wars: gameState.wars, soulStones: gameState.soulStones, dungeonFloor: gameState.dungeonFloor,
+            gear: gameState.gear, talents: gameState.talents, ownedRelics: gameState.ownedRelics, equippedRelics: gameState.equippedRelics,
+            hero: { level: h.level }, factions: gameState.factions.map(f => ({ id: f.id, name: f.name, masterId: f.masterId, baseTier: f.base.tier, mana: f.mana }))
+        }));
+    } catch (e) {}
+}
+function manualSaveGame() { saveGameState(); showToast('💾', '진행 상황이 저장되었습니다!'); }
+function loadSavedGame() {
+    try {
+        const raw = localStorage.getItem(SAVE_STORAGE_KEY); if (!raw) return;
+        SoundFX.init(); document.getElementById('startModal').classList.add('hidden');
+        initWorld(null, JSON.parse(raw)); gameState.started = true; showToast('💾', '저장된 영지를 불러왔습니다!');
+    } catch (e) { startNewGame(); }
+}
+
+let lastTime = performance.now(), hudAcc = 0;
+function mainLoop(now) {
+    const dt = Math.min(0.05, (now - lastTime) / 1000); lastTime = now;
+    if (gameState.started) { updateSimulation(dt); render(); hudAcc += dt; if (hudAcc >= 0.2) { hudAcc = 0; updateHUD(); } }
+    requestAnimationFrame(mainLoop);
+}
+function startNewGame() {
+    SoundFX.init();
+    const pName = document.getElementById('playerNameInput').value.trim();
+    document.getElementById('startModal').classList.add('hidden');
+    initWorld(pName || '태초의 영지', null); gameState.started = true; saveGameState();
+    // 출정 직후 지혜의 여신 아테나가 나타나 3대 적응 팁 안내
+    openAthenaAdvisor();
+}
+window.onload = () => {
+    try { if (localStorage.getItem(SAVE_STORAGE_KEY)) document.getElementById('btnContinueSave').classList.remove('hidden'); } catch (e) {}
+    requestAnimationFrame(mainLoop);
+};
+</script>
+</body>
+</html>
